@@ -35,3 +35,13 @@ pub const LORA_MOSI: u8 = 11;
 pub const LORA_NSS: u8 = 10;
 pub const LORA_RESET: u8 = 5;
 pub const LORA_DIO1: u8 = 1;
+
+/// Pololu DRV8838 motor driver (user-confirmed wiring from Arduino bring-up,
+/// see `hardware/arduino/motor-test/motor_test.ino` and
+/// `docs/project-recap.md`). Not yet wired into the Rust flight-computer
+/// firmware -- the motor has not been confirmed to spin, and VCC/ground
+/// continuity at the driver has not been verified. Do not add a Rust
+/// motor-driver module until that bring-up is confirmed on hardware.
+pub const MOTOR_EN: u8 = 38;
+pub const MOTOR_PH: u8 = 39;
+pub const MOTOR_NSLEEP: u8 = 21;
