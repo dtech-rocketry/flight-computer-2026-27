@@ -1,0 +1,1849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>T-Beam Supreme &middot; Flight Computer Ground Station</title>
+<style>/* =====================================================================
+ * T-Beam Supreme - Flight Computer Ground Station (web edition) styles
+ * ===================================================================== */
+:root{
+  --bg:#0a0e15;
+  --panel:#121926;
+  --panel-2:#182133;
+  --panel-3:#1e293e;
+  --edge:#253249;
+  --edge-2:#33445f;
+  --text:#e9eef8;
+  --muted:#a4b0c7;
+  --dim:#73819b;
+  --accent:#4fb3ff;
+  --accent-2:#2b7fd0;
+  --good:#5fe39a;
+  --warn:#ffc254;
+  --bad:#ff6f66;
+  --purple:#b79bff;
+  --c-idle:#9aa7bd;
+  --c-armed:#ffc254;
+  --c-burn:#ff7a5c;
+  --c-coast:#4fd8e8;
+  --c-descent:#84a4ff;
+  --c-landed:#5fe39a;
+  --mono:'Cascadia Mono','Consolas','SFMono-Regular','Menlo',monospace;
+  --sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;
+  --radius:16px;
+  --shadow:0 14px 34px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.03);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{background:var(--bg)}
+body{
+  min-height:100vh;color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;
+  background:
+    radial-gradient(1100px 520px at 12% -10%, rgba(64,138,255,.16), transparent 60%),
+    radial-gradient(900px 480px at 96% -5%, rgba(0,214,214,.08), transparent 60%),
+    radial-gradient(900px 600px at 50% 115%, rgba(255,160,64,.05), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+  display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;
+}
+body.is-demo{background-image:radial-gradient(1100px 520px at 12% -10%, rgba(255,170,60,.15), transparent 60%),radial-gradient(900px 480px at 96% -5%, rgba(255,120,60,.07), transparent 60%),var(--bg)}
+button,input{font-family:inherit}
+button{cursor:pointer}
+code{font-family:var(--mono);font-size:.86em;background:#0a101b;border:1px solid var(--edge);border-radius:5px;padding:1px 5px;color:#cfe4ff;white-space:nowrap}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#26344c;border-radius:8px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:#36496a;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ------------------------------------------------------------ app bar */
+.appbar{
+  position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  padding:12px clamp(14px,2vw,28px);
+  background:rgba(10,14,21,.84);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--edge);
+}
+.brand{display:flex;align-items:center;gap:12px;min-width:0}
+.brand-mark{
+  width:42px;height:42px;flex:none;border-radius:12px;display:grid;place-items:center;color:#dff1ff;
+  background:radial-gradient(circle at 30% 20%,#3b8fe6,#15335e 70%);border:1px solid #3d6aa3;
+  box-shadow:0 0 22px rgba(79,179,255,.28), inset 0 1px 0 rgba(255,255,255,.25);
+}
+.brand-text h1{margin:0;font-size:clamp(1.05rem,1.5vw,1.28rem);font-weight:700;letter-spacing:.01em;white-space:nowrap}
+.brand-text h1 span{color:var(--accent);font-weight:600}
+.brand-text p{margin:1px 0 0;color:var(--dim);font-size:11px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:52vw}
+.nav{display:flex;gap:4px;margin-left:auto;background:#0c121d;border:1px solid var(--edge);padding:4px;border-radius:12px}
+.nav-tab{
+  display:inline-flex;align-items:center;gap:7px;border:0;background:transparent;color:var(--muted);
+  font-weight:600;font-size:13.5px;padding:8px 16px;border-radius:9px;transition:background .15s,color .15s;white-space:nowrap;
+}
+.nav-tab:hover{color:var(--text);background:rgba(255,255,255,.04)}
+.nav-tab.active{color:#eaf5ff;background:linear-gradient(180deg,#245f9c,#1a477a);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 14px rgba(32,110,190,.35)}
+.conn{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ------------------------------------------------------------ pills, chips, buttons */
+.pill{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;
+  background:#0c121d;border:1px solid var(--edge);color:var(--dim);white-space:nowrap;max-width:340px;overflow:hidden;text-overflow:ellipsis;
+}
+.pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.45;flex:none}
+.pill.on{color:var(--good);border-color:rgba(95,227,154,.42);background:rgba(95,227,154,.08)}
+.pill.on::before{opacity:1;box-shadow:0 0 8px currentColor}
+.pill.demo{color:var(--warn);border-color:rgba(255,194,84,.42);background:rgba(255,194,84,.08)}
+.pill.demo::before{opacity:1;box-shadow:0 0 8px currentColor}
+.pill.fix{color:var(--good);border-color:rgba(95,227,154,.42);background:rgba(95,227,154,.08)}
+.pill.gps-seen{color:var(--muted);border-color:var(--edge-2)}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--edge-2);background:#1b2538;color:var(--text);
+  padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.2;transition:background .15s,border-color .15s,transform .06s,box-shadow .15s;white-space:nowrap;
+}
+.btn:hover{background:#233150;border-color:#41567a}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.42;cursor:not-allowed;transform:none}
+.btn.primary{background:linear-gradient(180deg,#2f8ae0,#1e62a8);border-color:#3f97ea;box-shadow:0 6px 18px rgba(32,118,200,.32), inset 0 1px 0 rgba(255,255,255,.16)}
+.btn.primary:hover{background:linear-gradient(180deg,#3b98ef,#2470be)}
+.btn.ghost{background:transparent;border-color:var(--edge)}
+.btn.ghost:hover{background:rgba(255,255,255,.05)}
+.btn.danger{background:linear-gradient(180deg,#b23c35,#8a2a25);border-color:#c9524a}
+.btn.danger:hover{background:linear-gradient(180deg,#c7453d,#9c312b)}
+.btn.small{padding:6px 11px;font-size:12px;border-radius:8px}
+
+.chip{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;letter-spacing:.04em;
+  background:#0c121d;border:1px solid var(--edge);color:var(--muted);white-space:nowrap;text-transform:uppercase;
+}
+.chip-dot{width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+.chip.ok{color:var(--good);border-color:rgba(95,227,154,.4);background:rgba(95,227,154,.08)}
+.chip.ok .chip-dot{opacity:1;box-shadow:0 0 7px currentColor}
+.chip.bad{color:var(--bad);border-color:rgba(255,111,102,.4);background:rgba(255,111,102,.08)}
+.chip.bad .chip-dot{opacity:1}
+.chip.warn{color:var(--warn);border-color:rgba(255,194,84,.4);background:rgba(255,194,84,.08)}
+.chip.warn .chip-dot{opacity:1}
+.chip.neutral{color:var(--dim)}
+.chip.sim{color:var(--warn);border-color:rgba(255,194,84,.4);background:rgba(255,194,84,.08)}
+.chip.live{color:var(--good);border-color:rgba(95,227,154,.4);background:rgba(95,227,154,.08)}
+.chip.lora{color:#9adcff;border-color:rgba(154,220,255,.4);background:rgba(154,220,255,.08)}
+.chip.usb{color:var(--accent);border-color:rgba(79,179,255,.4);background:rgba(79,179,255,.08)}
+
+/* ------------------------------------------------------------ layout */
+main{flex:1;width:100%;max-width:1760px;margin:0 auto;padding:clamp(12px,1.4vw,22px) clamp(12px,2vw,28px) 26px}
+.page{display:none}
+.page.active{display:block;animation:fadeUp .28s ease both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;align-items:start}
+.span-2{grid-column:span 2}.span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}
+.card{
+  background:linear-gradient(180deg,rgba(22,30,45,.92),rgba(15,21,33,.92));
+  border:1px solid var(--edge);border-radius:var(--radius);padding:16px 18px;min-width:0;box-shadow:var(--shadow);
+}
+.card h2{margin:0;font-size:15px;font-weight:700;letter-spacing:.01em}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.head-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.info-text{color:var(--dim);font-size:11.5px;line-height:1.4}
+.hint{color:var(--dim);font-size:12px;line-height:1.55;margin:9px 0 0}
+.empty{color:var(--dim);text-align:center;padding:22px 10px;font-style:italic}
+h3.sub{margin:14px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);font-weight:700}
+
+/* ------------------------------------------------------------ hero */
+.hero{
+  position:relative;display:flex;flex-wrap:wrap;gap:18px 26px;justify-content:space-between;align-items:stretch;
+  padding:20px 22px 18px;overflow:hidden;--state:var(--c-idle);
+}
+.hero.idle{--state:var(--c-idle)}.hero.armed{--state:var(--c-armed)}.hero.burn{--state:var(--c-burn)}
+.hero.coast{--state:var(--c-coast)}.hero.descent{--state:var(--c-descent)}.hero.landed{--state:var(--c-landed)}
+.hero::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(520px 180px at 8% 0%, color-mix(in srgb, var(--state) 20%, transparent), transparent 70%);opacity:.9;transition:background .4s}
+.hero::after{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--state);box-shadow:0 0 22px var(--state);transition:background .4s}
+.hero>*{position:relative;min-width:0}
+.hero-main{display:flex;flex-wrap:wrap;gap:16px 40px;align-items:flex-end;flex:1 1 420px;min-width:0}
+.hero-eyebrow{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:2px}
+.state-word{
+  font-size:clamp(2.3rem,5.4vw,3.7rem);font-weight:800;letter-spacing:.03em;line-height:1.02;color:var(--state);
+  text-shadow:0 0 34px color-mix(in srgb, var(--state) 45%, transparent);transition:color .25s;font-family:var(--mono);
+}
+.hero-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.hero-inline{color:var(--dim);font-size:11.5px}
+.hero-inline b{color:var(--muted);font-weight:600}
+.hero-inline i{font-style:normal;margin-left:6px;opacity:.85}
+.stepper{list-style:none;display:flex;align-items:flex-start;gap:0;margin:4px 0 0;padding:0;flex:1 1 380px;max-width:640px;min-width:0}
+.step{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;position:relative;min-width:0}
+.step::before{content:"";position:absolute;top:7px;left:-50%;width:100%;height:2px;background:#223049;z-index:0}
+.step:first-child::before{display:none}
+.step-dot{width:16px;height:16px;border-radius:50%;background:#131c2c;border:2px solid #33445f;z-index:1;transition:all .25s}
+.step-name{font-size:10px;font-weight:700;letter-spacing:.12em;color:var(--dim);white-space:nowrap}
+.step.done .step-dot{background:#2a6db3;border-color:#4f9be6}
+.step.done::before{background:#2a6db3}
+.step.active .step-dot{background:var(--state);border-color:#fff;box-shadow:0 0 0 4px color-mix(in srgb, var(--state) 22%, transparent),0 0 18px var(--state)}
+.step.active .step-name{color:var(--state)}
+.step.active::before{background:linear-gradient(90deg,#2a6db3,var(--state))}
+.hero-meta{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-end;padding-bottom:4px}
+.meta{display:flex;flex-direction:column;gap:2px;min-width:96px}
+.meta.wide{min-width:170px;max-width:300px}
+.meta label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.meta b{font-family:var(--mono);font-size:17px;font-weight:700;color:var(--text)}
+.meta span{font-size:12px;color:var(--muted);line-height:1.4}
+.stale-note{display:none;width:100%;margin-top:2px;padding:8px 12px;border-radius:9px;background:rgba(255,194,84,.1);border:1px solid rgba(255,194,84,.4);color:var(--warn);font-size:12.5px;font-weight:600}
+.stale-note.show{display:block}
+
+/* ------------------------------------------------------------ KPI tiles */
+.kpi{position:relative;padding:14px 16px 13px;min-height:118px;display:flex;flex-direction:column;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--kc,var(--accent));opacity:.85}
+.kpi-alt{--kc:#59c3ff}.kpi-peak{--kc:#ffb74d}.kpi-vspd{--kc:#8ab4ff}.kpi-accel{--kc:#ff7a6e}.kpi-bat{--kc:#5fe39a}.kpi-radio{--kc:#c39bff}
+.kpi-head{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.kpi-icon{color:var(--kc,var(--accent));display:inline-flex}
+.kpi-head label{font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.kpi-value{display:flex;align-items:baseline;gap:6px;font-family:var(--mono);font-weight:700;font-size:clamp(1.45rem,2.3vw,1.95rem);line-height:1.15;color:var(--text);white-space:nowrap}
+.kpi-value.small{font-size:clamp(1.05rem,1.5vw,1.3rem);padding-top:3px}
+.kpi-value em{font-style:normal;font-size:.55em;font-weight:600;color:var(--dim);letter-spacing:.02em}
+.kpi-value.hot{color:#ffb199}
+.kpi-value.cold{color:#9fc5ff}
+.kpi-sub{margin-top:auto;padding-top:6px;font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:5px;border-radius:4px;background:#0c1320;overflow:hidden;margin-top:4px;border:1px solid #1d2a40}
+.bar-fill{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,#2a6db3,#4fb3ff);transition:width .35s ease,background .3s}
+.bar-fill.good{background:linear-gradient(90deg,#2e9d6a,#5fe39a)}
+.bar-fill.warn{background:linear-gradient(90deg,#c98a25,#ffc254)}
+.bar-fill.bad{background:linear-gradient(90deg,#b53c35,#ff6f66)}
+
+/* ------------------------------------------------------------ chart */
+.chart-card{display:flex;flex-direction:column}
+.legend{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11.5px;margin-top:3px}
+.lg{display:inline-block;width:16px;height:3px;border-radius:2px;margin-left:8px}
+.lg:first-child{margin-left:0}
+.lg.alt{background:#59c3ff}.lg.peak{background:var(--warn)}
+.seg{display:inline-flex;background:#0c121d;border:1px solid var(--edge);border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;color:var(--dim);font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px}
+.seg button:hover{color:var(--text)}
+.seg button.active{background:#22395a;color:#e8f3ff}
+#chart{width:100%;height:clamp(270px,38vh,400px);display:block;border-radius:10px;background:rgba(8,12,19,.55);border:1px solid #1a2436}
+
+/* ------------------------------------------------------------ systems rail */
+.sys-grid{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.sys-block{border-top:1px solid var(--edge);padding:11px 0 3px}
+.sys-block:first-of-type{border-top:0;padding-top:0}
+.sys-sub{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:7px}
+.sys-row,.kv{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:3px 0;font-size:12.5px;flex-wrap:wrap}
+.sys-row label,.kv label{color:var(--dim)}
+.sys-row span,.kv span,.kv b{color:var(--text);font-family:var(--mono);font-size:12.5px;text-align:right}
+.sys-row b,.kv b{font-weight:700}
+.rssi-wrap{display:inline-flex;align-items:center;gap:8px}
+.rssi-bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px}
+.rssi-bars i{width:3px;border-radius:1px;background:#223049;display:block}
+.rssi-bars i:nth-child(1){height:4px}.rssi-bars i:nth-child(2){height:6px}.rssi-bars i:nth-child(3){height:9px}.rssi-bars i:nth-child(4){height:11px}.rssi-bars i:nth-child(5){height:14px}
+.rssi-bars i.on{background:var(--accent);box-shadow:0 0 6px rgba(79,179,255,.55)}
+
+/* ------------------------------------------------------------ log */
+.log-card{display:flex;flex-direction:column}
+.logbox{
+  height:clamp(190px,27vh,290px);overflow-y:auto;background:rgba(6,10,16,.72);border:1px solid #1a2436;border-radius:11px;padding:8px 6px;
+  font-family:var(--mono);font-size:12px;line-height:1.55;
+}
+.log-row{display:flex;gap:10px;padding:2px 8px;border-radius:6px;word-break:break-word}
+.log-row:hover{background:rgba(255,255,255,.03)}
+.log-t{color:#4f5f7a;flex:none;user-select:none}
+.log-m{white-space:pre-wrap;min-width:0}
+.log-cmd{color:#7cc4ff}.log-dim{color:#b7c3d6}.log-warn{color:var(--warn)}.log-bad{color:var(--bad)}.log-good{color:var(--good)}
+.log-lora{color:#9adcff}.log-fsm{color:#ffd27a;font-weight:600}.log-purple{color:#c9b0ff}
+
+/* ------------------------------------------------------------ commands */
+.cmd-row{display:flex;gap:8px;margin-bottom:10px}
+.cmd-row input{flex:1;min-width:0}
+input[type=text],input[type=number]{
+  background:#0a101b;border:1px solid var(--edge-2);color:var(--text);border-radius:9px;padding:8px 11px;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s;
+}
+input[type=text]{font-family:var(--mono);font-size:12.5px}
+input[type=number]{font-family:var(--mono);width:100%}
+input[type=text]:focus,input[type=number]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,179,255,.16)}
+input::placeholder{color:#5b6880}
+input[type=checkbox]{accent-color:var(--accent);width:15px;height:15px}
+.btn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:6px}
+.btn-grid .btn{padding:7px 6px;font-size:12px;font-weight:600;background:#172135;border-color:var(--edge)}
+.btn-grid .btn:hover{background:#20304d}
+
+/* ------------------------------------------------------------ test bench */
+.grid-bench .diag-card{grid-column:1 / span 7;grid-row:1 / span 2;padding-bottom:14px}
+.grid-bench .enc-card{grid-column:8 / span 5;grid-row:1}
+.grid-bench .fsw-card{grid-column:8 / span 5;grid-row:2}
+.toolbar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}
+.diag-counts{font-size:12px;font-weight:700;padding:5px 11px;border-radius:999px;background:#0c121d;border:1px solid var(--edge);color:var(--dim);white-space:nowrap}
+.diag-counts.all-pass{color:var(--good);border-color:rgba(95,227,154,.4);background:rgba(95,227,154,.08)}
+.diag-counts.has-warn{color:var(--warn);border-color:rgba(255,194,84,.4);background:rgba(255,194,84,.08)}
+.diag-counts.has-fail{color:var(--bad);border-color:rgba(255,111,102,.4);background:rgba(255,111,102,.08)}
+.table-wrap{overflow-x:auto;border:1px solid #1a2436;border-radius:11px;background:rgba(6,10,16,.45)}
+.res-table,.data-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.res-table th,.data-table th{text-align:left;color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.11em;font-weight:700;padding:9px 12px;border-bottom:1px solid #1c283c;background:rgba(12,18,30,.7);white-space:nowrap}
+.res-table td,.data-table td{padding:9px 12px;border-bottom:1px solid #172133;vertical-align:top}
+.res-table tr:last-child td,.data-table tr:last-child td{border-bottom:0}
+.res-table td:first-child{font-weight:600;white-space:nowrap}
+.res-table tr.res-FAIL td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+.res-table tr.res-WARN td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+.res-table tr.res-PASS td:first-child{box-shadow:inset 3px 0 0 var(--good)}
+.res-table tr.res-INFO td:first-child{box-shadow:inset 3px 0 0 var(--edge-2)}
+.res-table td:nth-child(3){color:var(--muted);line-height:1.5}
+.res-tag{display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:11px;letter-spacing:.05em}
+.res-icon{width:17px;height:17px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:900;color:#08111c}
+.res-tag.r-PASS{color:var(--good)}.res-tag.r-PASS .res-icon{background:var(--good)}
+.res-tag.r-FAIL{color:var(--bad)}.res-tag.r-FAIL .res-icon{background:var(--bad)}
+.res-tag.r-WARN{color:var(--warn)}.res-tag.r-WARN .res-icon{background:var(--warn)}
+.res-tag.r-INFO{color:var(--muted)}.res-tag.r-INFO .res-icon{background:var(--edge-2)}
+.raw-details{margin-top:12px;border:1px solid #1a2436;border-radius:11px;background:rgba(6,10,16,.45);padding:0 12px}
+.raw-details summary{cursor:pointer;padding:10px 2px;font-weight:600;font-size:12.5px;color:var(--muted);user-select:none}
+.raw-details summary:hover{color:var(--text)}
+.raw-tools{margin:2px 0 8px}
+.rawbox{margin:0 0 10px;padding:10px 12px;background:#070b12;border:1px solid #172133;border-radius:9px;font-family:var(--mono);font-size:11.5px;line-height:1.5;color:#b6d7c2;max-height:320px;min-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:9px;margin-bottom:12px;align-items:end}
+.form-grid label{display:flex;flex-direction:column;gap:5px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:700;min-width:0}
+.form-grid label.check{flex-direction:row;align-items:center;gap:7px;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--text);padding:8px 0;white-space:nowrap}
+.btn-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.btn-row.wrap{flex-wrap:wrap}
+.btn-row.end{justify-content:flex-end;margin-top:9px}
+.progress{display:none;margin-top:11px;padding:9px 12px;border-radius:10px;background:#0b1523;border:1px solid #1e3b57}
+.progress.show{display:block}
+.progress-text{font-size:12px;color:#9fd4ff;margin-bottom:6px;font-weight:600}
+.live-strip{margin:12px 0 9px;background:linear-gradient(180deg,#0c1725,#0a121c);border:1px solid #1e3b55;border-radius:10px;padding:9px 12px;font-family:var(--mono);font-size:12.5px;color:#8fd2ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.data-table td{font-family:var(--mono);font-size:12px;white-space:nowrap}
+.data-table td.strong{font-weight:700;color:var(--text)}
+.data-table td.cell-warn{color:var(--warn)}
+.summary{margin-top:10px;background:rgba(17,25,39,.85);border:1px solid var(--edge);border-radius:11px;padding:11px 13px;font-size:12.5px;line-height:1.55;color:var(--muted);white-space:pre-wrap}
+.summary.pass{color:var(--good);border-color:rgba(95,227,154,.4);background:rgba(95,227,154,.06)}
+.summary.warn{color:var(--warn);border-color:rgba(255,194,84,.4);background:rgba(255,194,84,.06)}
+.summary.fail{color:var(--bad);border-color:rgba(255,111,102,.4);background:rgba(255,111,102,.06)}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.bypass-row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:flex-end}
+.bypass-row label{display:flex;flex-direction:column;gap:4px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.bypass-row label.check{flex-direction:row;align-items:center;gap:7px;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--text);padding-bottom:8px}
+.bypass-row input[type=number]{width:96px}
+.note{margin-top:10px;color:var(--dim);font-size:12px;line-height:1.55;white-space:pre-wrap}
+
+/* ------------------------------------------------------------ footer + toasts */
+footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px clamp(14px,2vw,28px);border-top:1px solid var(--edge);color:#5d6b84;font-size:11px;background:rgba(8,11,17,.7)}
+.toasts{position:fixed;right:18px;bottom:18px;z-index:80;display:flex;flex-direction:column;gap:8px;max-width:min(360px,86vw);pointer-events:none}
+.toast{
+  display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:11px;background:#131d2e;border:1px solid var(--edge-2);color:var(--text);font-size:12.5px;font-weight:600;
+  box-shadow:0 14px 34px rgba(0,0,0,.5);opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;
+}
+.toast.show{opacity:1;transform:none}
+.toast-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;box-shadow:0 0 8px currentColor}
+.toast.good{border-color:rgba(95,227,154,.45)}.toast.good .toast-dot{background:var(--good)}
+.toast.warn{border-color:rgba(255,194,84,.45)}.toast.warn .toast-dot{background:var(--warn)}
+.toast.bad{border-color:rgba(255,111,102,.5)}.toast.bad .toast-dot{background:var(--bad)}
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width:1380px){
+  .grid-bench .diag-card,.grid-bench .enc-card,.grid-bench .fsw-card{grid-column:span 12;grid-row:auto}
+  .grid-flight .chart-card,.grid-flight .systems,.grid-flight .log-card,.grid-flight .cmd-card{grid-column:span 12}
+  .grid-flight .kpi{grid-column:span 4}
+  .systems .sys-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+}
+@media (max-width:1040px){
+  .nav{margin-left:0;order:3;width:100%;justify-content:center}
+  .conn{margin-left:auto}
+  .brand-text p{max-width:70vw}
+  .hero-main{gap:14px 24px}
+  .stepper{max-width:none;flex-basis:100%}
+}
+@media (max-width:820px){
+  .grid-flight .kpi{grid-column:span 6}
+  .grid-2{grid-template-columns:1fr}
+  .hero-meta{gap:14px 20px}
+  .appbar{gap:10px}
+  .conn{width:100%;justify-content:flex-start}
+  .conn .pill{max-width:46vw}
+  .brand-text p{display:none}
+}
+@media (max-width:560px){
+  .grid-flight .kpi{grid-column:span 12}
+  .step-name{font-size:8px;letter-spacing:.02em}
+  .step-dot{width:13px;height:13px}
+  .step::before{top:5.5px}
+  .state-word{font-size:2.2rem}
+  .hero-main{gap:12px 18px}
+  .hero-meta{gap:12px 18px}
+  .meta.wide{min-width:0;max-width:100%}
+  .card{padding:14px}
+  .hero{padding:16px}
+  .btn-grid{grid-template-columns:1fr 1fr}
+  .cmd-row{flex-direction:column}
+  .card-head{flex-direction:column;align-items:flex-start}
+  .logbox{font-size:11px}
+  footer{flex-direction:column}
+  .conn{gap:6px}
+  .conn .pill{max-width:100%;font-size:11px;padding:5px 10px}
+  .brand-text h1{white-space:normal}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="26" height="26"><path d="M16 3c4.6 2.6 7 6.8 7 12.2V19l3.2 3.1v2.4l-4.6-1.4c-.9 1.8-2.4 3.3-4.3 4.4l-.6 2.5h-1.4l-.6-2.5c-1.9-1.1-3.4-2.6-4.3-4.4L5.8 24.5v-2.4L9 19v-3.8C9 9.8 11.4 5.6 16 3zm0 8.2a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4z" fill="currentColor"/></svg>
+    </div>
+    <div class="brand-text">
+      <h1>Flight Computer <span>Ground Station</span></h1>
+      <p>T-Beam Supreme &middot; ESP32-S3 &middot; SX1262 &middot; AXP2101 &middot; SH1106 &middot; BME280 &middot; DRV8838</p>
+    </div>
+  </div>
+
+  <nav class="nav" aria-label="Pages">
+    <button type="button" class="nav-tab active" data-tab="flight">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 17l5-5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Flight Monitor
+    </button>
+    <button type="button" class="nav-tab" data-tab="bench">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4A2 2 0 0019 18l-5-9V3M8 15h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Test Bench
+    </button>
+  </nav>
+
+  <div class="conn">
+    <span id="gpsStatus" class="pill off">GPS: -</span>
+    <span id="connStatus" class="pill off">Not connected</span>
+    <button type="button" id="btnDemo" class="btn ghost">Demo Mode</button>
+    <button type="button" id="btnConnect" class="btn primary">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 3v6M15 3v6M7 9h10v3a5 5 0 01-10 0V9zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Connect USB
+    </button>
+  </div>
+</header>
+
+<main>
+<!-- ============================================================ FLIGHT MONITOR -->
+<section id="tab-flight" class="page active" aria-label="Flight Monitor">
+  <div class="grid grid-flight">
+
+    <!-- hero -->
+    <article id="heroCard" class="card hero idle span-12">
+      <div class="hero-main">
+        <div class="hero-state">
+          <div class="hero-eyebrow">Flight state</div>
+          <div id="stateBadge" class="state-word idle">NO DATA</div>
+          <div class="hero-chips">
+            <span id="srcChip" class="chip neutral"><span class="chip-dot"></span><span>--</span></span>
+            <span id="viaChip" class="chip neutral"><span class="chip-dot"></span><span>--</span></span>
+            <span class="hero-inline">source <b id="metaSrc">--</b> <i id="metaSrcVia"></i></span>
+          </div>
+        </div>
+        <ol id="stepper" class="stepper" aria-label="Flight phases">
+          <li class="step"><span class="step-dot"></span><span class="step-name">IDLE</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">ARMED</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">BURN</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">COAST</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">DESCENT</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">LANDED</span></li>
+        </ol>
+      </div>
+      <div class="hero-meta">
+        <div class="meta"><label>Time in state</label><b id="metaStateTime">--</b></div>
+        <div class="meta"><label>FC uptime</label><b id="metaUptime">--</b></div>
+        <div class="meta wide"><label>FSM</label><span id="metaDebounce">5 consecutive qualifying samples per transition</span></div>
+      </div>
+      <div id="staleNote" class="stale-note" role="status"></div>
+    </article>
+
+    <!-- KPI row -->
+    <article class="card kpi span-2 kpi-alt">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 20V4M4 20h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Altitude</label></div>
+      <div class="kpi-value"><span id="kAlt">--</span><em>m</em></div>
+      <div id="kAltSub" class="kpi-sub">above pad</div>
+    </article>
+    <article class="card kpi span-2 kpi-peak">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 18l6-8 4 5 3-4 5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Apogee</label></div>
+      <div class="kpi-value"><span id="kPeak">--</span><em>m</em></div>
+      <div id="kPeakSub" class="kpi-sub">peak altitude</div>
+    </article>
+    <article class="card kpi span-2 kpi-vspd">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 20V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Vertical speed</label></div>
+      <div class="kpi-value"><span id="kVspd">--</span><em>m/s</em></div>
+      <div id="kVspdSub" class="kpi-sub">derived from altitude</div>
+    </article>
+    <article class="card kpi span-2 kpi-accel">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 12h4l2-7 4 14 2-7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Vertical acceleration</label></div>
+      <div class="kpi-value"><span id="kAccel">--</span><em>g</em></div>
+      <div id="kAccelSub" class="kpi-sub">gravity removed</div>
+    </article>
+    <article class="card kpi span-2 kpi-bat">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="8" width="16" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 11v3M6 11v3M9 11v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><label>Battery</label></div>
+      <div class="kpi-value small"><span id="kBat">--</span></div>
+      <div class="bar"><div id="batBar" class="bar-fill"></div></div>
+      <div id="kBatSub" class="kpi-sub">PMU ADC</div>
+    </article>
+    <article class="card kpi span-2 kpi-radio">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 13v8M8.5 9.5a5 5 0 017 0M5.6 6.6a9 9 0 0112.8 0M12 12.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><label>LoRa radio</label></div>
+      <div class="kpi-value small"><span id="kRadio">--</span></div>
+      <div id="kRadioSub" class="kpi-sub">915 MHz &middot; SF7 &middot; BW500</div>
+    </article>
+
+    <!-- chart -->
+    <article class="card chart-card span-8">
+      <div class="card-head">
+        <div>
+          <h2>Altitude profile</h2>
+          <div class="legend"><span class="lg alt"></span>altitude <span class="lg peak"></span>apogee</div>
+        </div>
+        <div class="head-tools">
+          <span id="chartInfo" class="info-text"></span>
+          <div id="chartWindow" class="seg" role="group" aria-label="Chart time window">
+            <button type="button" class="active" data-window="30">30 s</button>
+            <button type="button" data-window="60">60 s</button>
+            <button type="button" data-window="0">Full</button>
+          </div>
+          <button type="button" id="btnClearChart" class="btn small ghost">Clear</button>
+        </div>
+      </div>
+      <canvas id="chart" aria-label="Altitude over time chart"></canvas>
+    </article>
+
+    <!-- systems rail -->
+    <article class="card systems span-4">
+      <div class="card-head"><h2>Vehicle systems</h2><span class="info-text">from telemetry</span></div>
+      <div class="sys-grid">
+        <div id="sysImu" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysBaro" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysLora" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysGps" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysEnc" class="chip neutral"><span class="chip-dot"></span><span>IDLE</span></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-row"><label>IMU (QMI8658)</label><span>accel <b id="sysImuOk">--</b></span></div>
+        <div class="sys-row"><label>Barometer</label><span>BME280 <b id="sysBaroOk">--</b></span></div>
+        <div class="sys-row"><label>GNSS</label><span id="sysGpsDetail">no NMEA yet</span></div>
+        <div class="sys-row"><label>Encoder / motor</label><span id="sysEncDetail">0 counts &middot; 0.0 rpm &middot; motor STOP</span></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-sub">Power (AXP2101)</div>
+        <div class="kv"><label>Battery</label><b id="sysVbat">--</b></div>
+        <div class="kv"><label>VBUS</label><b id="sysVbus">--</b></div>
+        <div class="kv"><label>VSYS</label><b id="sysVsys">--</b></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-sub">Radio (SX1262)</div>
+        <div class="kv"><label>TX / errors / RX</label><span><b id="sysRadioTx">0</b> / <b id="sysRadioErr">0</b> / <b id="sysRadioRx">0</b></span></div>
+        <div class="kv"><label>Last RSSI</label><span class="rssi-wrap"><span id="sysRssiBars" class="rssi-bars"><i></i><i></i><i></i><i></i><i></i></span><b id="sysRssi">--</b></span></div>
+        <div class="kv"><label>Last SNR</label><b id="sysSnr">--</b></div>
+      </div>
+    </article>
+
+    <!-- event log -->
+    <article class="card log-card span-7">
+      <div class="card-head">
+        <div><h2>Event log</h2><span class="info-text">state changes, commands, LoRa RX, errors</span></div>
+        <div class="head-tools">
+          <button type="button" id="btnCsv" class="btn small">Download CSV</button>
+          <button type="button" id="btnClearLog" class="btn small ghost">Clear</button>
+        </div>
+      </div>
+      <div id="logBox" class="logbox" role="log" aria-live="polite"></div>
+    </article>
+
+    <!-- command console -->
+    <article class="card cmd-card span-5">
+      <div class="card-head"><h2>Command console</h2><span class="info-text">press Enter &middot; Arrow Up = history</span></div>
+      <div class="cmd-row">
+        <input id="cmdInput" type="text" placeholder="e.g. sim 1 1 40" autocomplete="off" spellcheck="false" aria-label="Command">
+        <button type="button" id="cmdSend" class="btn primary">Send</button>
+      </div>
+      <div id="quickCmds" class="btn-grid"></div>
+      <p class="hint"><code>sim [pad_s] [burn_s] [apogee_m]</code> runs a simulated flight. <code>arm</code> arms live sensors. <code>help</code> lists every command.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================================================ TEST BENCH -->
+<section id="tab-bench" class="page" aria-label="Test Bench">
+  <div class="grid grid-bench">
+
+    <!-- diagnostics -->
+    <article class="card diag-card span-7">
+      <div class="card-head">
+        <div>
+          <h2>Subsystem diagnostics</h2>
+          <span class="info-text">Sends status, I2C scan, sensor read, PMU register dump and encoder query, then grades each subsystem.</span>
+        </div>
+        <div class="head-tools">
+          <span id="diagCounts" class="diag-counts">not run yet</span>
+          <button type="button" id="btnDiagAll" data-lock class="btn primary">Run All Diagnostics</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button type="button" id="btnDiagStatus" data-lock class="btn small">Status</button>
+        <button type="button" id="btnDiagScan" data-lock class="btn small">I2C scan</button>
+        <button type="button" id="btnDiagSensors" data-lock class="btn small">Sensors</button>
+        <button type="button" id="btnDiagPmu" data-lock class="btn small">PMU regs</button>
+      </div>
+      <div class="table-wrap">
+        <table class="res-table">
+          <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody id="diagRows"><tr><td colspan="3" class="empty">No diagnostics yet. Connect the flight computer over USB and click <b>Run All Diagnostics</b>.</td></tr></tbody>
+        </table>
+      </div>
+      <details class="raw-details">
+        <summary>Raw device output <span class="info-text">(click to expand)</span></summary>
+        <div class="head-tools raw-tools">
+          <button type="button" id="btnRawCopy" class="btn small ghost">Copy</button>
+          <button type="button" id="btnRawClear" class="btn small ghost">Clear</button>
+        </div>
+        <pre id="rawBox" class="rawbox"></pre>
+      </details>
+    </article>
+
+    <!-- encoder bench -->
+    <article class="card enc-card span-5">
+      <div class="card-head">
+        <div>
+          <h2>Motor + encoder accuracy bench</h2>
+          <span class="info-text">DRV8838 EN=GPIO39 PH=GPIO38 (verified) &middot; encoder A=GPIO2 B=GPIO48 (auto-detected, 3.3 V-safe)</span>
+        </div>
+      </div>
+      <div class="form-grid">
+        <label>PWM<input id="encPwm" type="number" value="160" min="0" max="255" step="5"></label>
+        <label>Run time (ms)<input id="encDur" type="number" value="800" min="100" max="5000" step="50"></label>
+        <label>Trials<input id="encTrials" type="number" value="3" min="1" max="10"></label>
+        <label>Counts / rev<input id="encCpr" type="number" value="528" min="1" step="1"></label>
+        <label class="check"><input id="encRev" type="checkbox" checked> reverse pass</label>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="btnEncTest" data-lock class="btn primary">Run encoder accuracy test</button>
+        <button type="button" id="btnMFwd" data-lock class="btn">Fwd</button>
+        <button type="button" id="btnMRev" data-lock class="btn">Rev</button>
+        <button type="button" id="btnEncReset" data-lock class="btn">Enc reset</button>
+        <button type="button" id="btnMStop" class="btn danger">STOP</button>
+      </div>
+      <div class="btn-row" style="margin-top:7px">
+        <button type="button" id="btnEncScan" data-lock class="btn small">Find encoder pins (spin motor 4 s)</button>
+        <button type="button" id="btnEncScanManual" data-lock class="btn small">Find pins (I spin it by hand 10 s)</button>
+      </div>
+      <div id="encScanResult" class="note" aria-live="polite"></div>
+      <div id="encProgress" class="progress"><div id="encProgressText" class="progress-text"></div><div class="bar"><div id="encProgressFill" class="bar-fill"></div></div></div>
+      <div id="encLive" class="live-strip">encoder count 0 &middot; rpm 0.0 &middot; dir 0 &middot; motor STOP</div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Trial</th><th>Counts</th><th>Revolutions</th><th>RPM</th><th>Dev. vs mean</th><th>Note</th></tr></thead>
+          <tbody id="encRows"><tr><td colspan="6" class="empty">Not run yet.</td></tr></tbody>
+        </table>
+      </div>
+      <div id="encSummary" class="summary">Each trial resets the encoder, spins the motor for the set time (firmware auto-stops it), then reads the encoder. PASS requires pulses and a forward-count range spread of 15% or less, with forward/reverse counts within 15% if the reverse pass is enabled.</div>
+      <div class="btn-row end"><button type="button" id="btnEncCsv" class="btn small" disabled>Export test CSV</button></div>
+    </article>
+
+    <!-- flight software + LoRa -->
+    <article class="card fsw-card span-5">
+      <div class="card-head"><h2>Flight software + LoRa tests</h2></div>
+      <div class="grid-2">
+        <div>
+          <h3 class="sub">FSM injection (live path)</h3>
+          <p class="hint">ARM (pad) &rarr; Burn &rarr; Coast &rarr; Descent &rarr; Landed &rarr; RESET. Each step needs 5 qualifying samples.</p>
+          <div id="fsmButtons" class="btn-row wrap"></div>
+        </div>
+        <div>
+          <h3 class="sub">Simulated flights</h3>
+          <div id="simButtons" class="btn-row wrap"></div>
+          <h3 class="sub">LoRa &amp; telemetry</h3>
+          <div id="loraButtons" class="btn-row wrap"></div>
+        </div>
+      </div>
+      <h3 class="sub">Sensor bypass</h3>
+      <div class="bypass-row">
+        <label class="check"><input id="bypassOn" type="checkbox"> bypass on</label>
+        <label>fake accel (g)<input id="fakeG" type="number" value="3" step="0.1"></label>
+        <label>fake alt (m)<input id="fakeAlt" type="number" value="50" step="1"></label>
+        <button type="button" id="btnApplyFake" data-lock class="btn small">Apply values</button>
+        <button type="button" id="btnBypassToggle" data-lock class="btn small">Toggle bypass</button>
+      </div>
+      <div id="testNote" class="note">Bypass replaces the real sensor sample with the synthetic values above while the FSM is in a live state (ARMED &rarr; BURN &rarr; COAST &rarr; DESCENT). IDLE and LANDED are never fed, so the readings only change after you arm. Use it to exercise the live FSM while the IMU on this board fails its ID check.</div>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer>
+  <span>Single-file ground station &middot; Web Serial (Edge / Chrome, desktop) &middot; 115200 baud &middot; USB now, LoRa via LoRaReceiver.ino</span>
+  <span id="footerInfo"></span>
+</footer>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script>/* =====================================================================
+ * T-Beam Supreme Flight Computer - Ground Station (web edition)
+ * Single-file website source. Pure logic lives above the DOM guard so the
+ * same file can be unit-tested in Node (module.exports at the bottom).
+ * ===================================================================== */
+(function (global) {
+'use strict';
+
+/* =====================================================================
+ * 1. PURE LOGIC (no DOM access)
+ * ===================================================================== */
+const STATES = ['IDLE', 'ARMED', 'BURN', 'COAST', 'DESCENT', 'LANDED'];
+const STATE_CLASS = { IDLE: 'idle', ARMED: 'armed', BURN: 'burn', COAST: 'coast', DESCENT: 'descent', LANDED: 'landed' };
+const MAX_LOG_ROWS = 700;
+const MAX_RAW_LINES = 1500;
+const MAX_SERIES = 6000;
+const MAX_CSV_ROWS = 30000;
+const CSV_HEADER = 'pc_time_utc,state,source,accel_g,alt_m,peak_m,vbat_v,vbus_v,vsys_v,soc_pct,fc_uptime_ms,imu,bme,lora,tx,txerr,rx,rssi,snr,state_ms,debounce,enc_count,enc_rpm,motor_on,via';
+
+function toNum(v, fallback) {
+  if (fallback === undefined) fallback = 0;
+  if (v === '' || v === null || v === undefined) return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0; }
+function stdev(arr) {
+  if (arr.length < 2) return 0;
+  const m = avg(arr);
+  return Math.sqrt(arr.reduce((a, b) => a + (b - m) * (b - m), 0) / (arr.length - 1));
+}
+function hex4(n) { return '0x' + Number(n).toString(16).padStart(4, '0'); }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function stamp(d) {
+  d = d || new Date();
+  return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+}
+function clockTime(d) {
+  d = d || new Date();
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+/* ---------- chart scaling (works for 10 m .. 100 km, any window) --- */
+function niceStep(span, targetTicks) {
+  if (!(span > 0)) return 1;
+  const raw = span / Math.max(1, targetTicks);
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const frac = raw / pow;
+  let nice;
+  if (frac <= 1) nice = 1; else if (frac <= 2) nice = 2; else if (frac <= 2.5) nice = 2.5; else if (frac <= 5) nice = 5; else nice = 10;
+  const step = nice * pow;
+  // avoid floating point noise like 0.30000000000000004
+  return Number(step.toPrecision(6));
+}
+function computeChartScale(series, windowSec, nowT) {
+  const n = series ? series.length : 0;
+  const lastT = n ? series[n - 1].t : 0;
+  let t1, t0;
+  if (windowSec && windowSec > 0) {
+    t1 = n ? lastT : windowSec;
+    t0 = Math.max(0, t1 - windowSec);
+    if (t1 - t0 < Math.min(windowSec, 5)) t1 = t0 + Math.min(windowSec, 5);
+  } else {
+    t0 = n ? series[0].t : 0;
+    t1 = n ? lastT : 5;
+    if (t1 - t0 < 5) t1 = t0 + 5;
+  }
+  let maxAlt = 0;
+  if (series) for (const p of series) { if (p.t >= t0 && p.alt > maxAlt) maxAlt = p.alt; }
+  if (nowT && nowT > t1) t1 = nowT;
+  const spanY = Math.max(maxAlt * 1.15, 10);
+  const stepY = niceStep(spanY, 5);
+  const yMax = Math.max(10, Math.ceil(spanY / stepY) * stepY);
+  const stepX = niceStep(t1 - t0, 6);
+  return { t0, t1, yMax, stepY, stepX, maxAlt };
+}
+
+/* ---------- telemetry parsing -------------------------------------- */
+function parseFcFields(f, via, rssi, snr, prev) {
+  if (!Array.isArray(f) || f.length < 10) return null;
+  const head = String(f[0] == null ? '' : f[0]).trim().toUpperCase();
+  if (head !== '$FC' && head !== 'FC') return null;
+  const state = String(f[1] == null ? '' : f[1]).trim().toUpperCase();
+  if (STATES.indexOf(state) < 0) return null;
+  const src = String(f[2] == null ? '' : f[2]).trim().toUpperCase() === 'SIM' ? 'SIM' : 'LIVE';
+  // Core numeric fields must be real numbers - reject corrupt/truncated lines.
+  const finite = (v) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v));
+  if (!finite(f[3]) || !finite(f[4]) || !finite(f[5])) return null;
+  if (f.length >= 20 && !finite(f[10])) return null;
+  if (f.length < 20 && !finite(f[9])) return null;
+  let t;
+  if (f.length >= 24) {
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: toNum(f[8]),
+      soc: Math.round(toNum(f[9], -1)), uptime: toNum(f[10]), imu: toNum(f[11]) ? 1 : 0, bme: toNum(f[12]) ? 1 : 0, lora: toNum(f[13]) ? 1 : 0,
+      tx: Math.max(0, Math.round(toNum(f[14]))), txerr: Math.max(0, Math.round(toNum(f[15]))), rx: Math.max(0, Math.round(toNum(f[16]))),
+      rssi: via === 'LoRa' ? rssi : toNum(f[17]), snr: via === 'LoRa' ? snr : toNum(f[18]),
+      stateMs: Math.max(0, toNum(f[19])), debounce: Math.max(1, Math.round(toNum(f[20], 5))),
+      encCount: Math.round(toNum(f[21])), encRpm: toNum(f[22]), motor: toNum(f[23]) ? 1 : 0,
+      via, vspd: null, compact: false, reboot: false
+    };
+  } else if (f.length >= 20) {
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: toNum(f[8]),
+      soc: Math.round(toNum(f[9], -1)), uptime: toNum(f[10]), imu: toNum(f[11]) ? 1 : 0, bme: toNum(f[12]) ? 1 : 0, lora: toNum(f[13]) ? 1 : 0,
+      tx: Math.max(0, Math.round(toNum(f[14]))), txerr: Math.max(0, Math.round(toNum(f[15]))), rx: Math.max(0, Math.round(toNum(f[16]))),
+      rssi: via === 'LoRa' ? rssi : toNum(f[17]), snr: via === 'LoRa' ? snr : toNum(f[18]),
+      stateMs: Math.max(0, toNum(f[19])), debounce: Math.max(1, Math.round(toNum(f[20], 5))),
+      encCount: 0, encRpm: 0, motor: 0, via, vspd: null, compact: false, reboot: false
+    };
+  } else {
+    // compact LoRa air payload: FC,state,src,accel,alt,peak,vbat,vbus,soc,uptime_s
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: 0,
+      soc: Math.round(toNum(f[8], -1)), uptime: toNum(f[9]) * 1000, imu: 0, bme: 0, lora: 1,
+      tx: 0, txerr: 0, rx: 0, rssi: via === 'LoRa' ? rssi : 0, snr: via === 'LoRa' ? snr : 0, stateMs: 0, debounce: 5,
+      encCount: 0, encRpm: 0, motor: 0, via, vspd: null, compact: true, reboot: false
+    };
+    if (prev) { t.imu = prev.imu; t.bme = prev.bme; t.tx = prev.tx; t.txerr = prev.txerr; t.rx = prev.rx; t.vsys = prev.vsys; }
+  }
+  // sanity bounds (reject corrupt/nonsense packets)
+  if (!(t.alt > -1000 && t.alt < 200000)) return null;
+  if (!(Math.abs(t.accel) < 200)) return null;
+  if (!(t.peak > -1000 && t.peak < 200000)) return null;
+  if (t.uptime < 0) return null;
+  if (t.debounce > 50) t.debounce = 50;
+  if (t.soc < -1 || t.soc > 100) t.soc = -1;
+  if (prev) {
+    const dt = (t.uptime - prev.uptime) / 1000;
+    if (t.uptime < prev.uptime - 500) t.reboot = true;
+    else if (prev.state === t.state && dt >= 0.05 && dt <= 5) {
+      const v = (t.alt - prev.alt) / dt;
+      if (Math.abs(v) < 1000) t.vspd = v;
+    }
+  }
+  return t;
+}
+
+function telemetryCsvRow(t, nowIso) {
+  return [
+    nowIso || new Date().toISOString(), t.state, t.src, t.accel.toFixed(2), t.alt.toFixed(2), t.peak.toFixed(2), t.vbat.toFixed(3),
+    t.vbus.toFixed(3), t.vsys.toFixed(3), t.soc, Math.round(t.uptime), t.imu, t.bme, t.lora, t.tx, t.txerr, t.rx, t.rssi.toFixed(1),
+    t.snr.toFixed(1), Math.round(t.stateMs), t.debounce, t.encCount, t.encRpm.toFixed(2), t.motor, t.via
+  ].join(',');
+}
+
+/* ---------- LoRa RX line parsing ----------------------------------- */
+function parseLoraRxLine(line) {
+  const m = /^\[LORA RX\] #(\d+) RSSI ([-\d.]+) dBm SNR ([-\d.]+) dB len (\d+): ([\s\S]*)$/.exec(line);
+  if (!m) return null;
+  return { count: parseInt(m[1], 10), rssi: parseFloat(m[2]), snr: parseFloat(m[3]), len: parseInt(m[4], 10), payload: m[5] };
+}
+
+/* ---------- GPS (NMEA) parsing ------------------------------------- */
+function newGpsState() { return { seen: false, fix: false, quality: 0, sats: 0, satsView: 0, alt: null, text: 'GPS: -', lat: null, lon: null }; }
+function nmeaCoord(val, hemi) {
+  if (!val) return null;
+  const dot = val.indexOf('.');
+  if (dot < 3) return null;
+  const deg = parseInt(val.slice(0, dot - 2), 10), min = parseFloat(val.slice(dot - 2));
+  if (!Number.isFinite(deg) || !Number.isFinite(min)) return null;
+  let d = deg + min / 60;
+  if (hemi === 'S' || hemi === 'W') d = -d;
+  return d;
+}
+function gpsRefreshText(g) {
+  if (!g.seen) { g.text = 'GPS: -'; return g; }
+  if (g.fix) {
+    let s = 'GPS: FIX (' + g.quality + ') \u00b7 ' + g.sats + ' sats';
+    if (g.alt !== null) s += ' \u00b7 ' + g.alt + ' m';
+    g.text = s;
+  } else {
+    g.text = 'GPS: no fix \u00b7 ' + g.sats + ' in use' + (g.satsView ? ' \u00b7 ' + g.satsView + ' in view' : '');
+  }
+  return g;
+}
+function parseGpsSentence(sentence, g) {
+  const n = String(sentence || '').trim();
+  if (n.indexOf('$') !== 0) return g;
+  g.seen = true;
+  if (/^\$..GGA,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 10) {
+      g.quality = parseInt(f[6], 10) || 0;
+      g.fix = g.quality > 0;
+      g.sats = parseInt(f[7], 10) || 0;
+      const alt = parseFloat(f[9]);
+      g.alt = Number.isFinite(alt) ? alt : null;
+      const lat = nmeaCoord(f[2], f[3]), lon = nmeaCoord(f[4], f[5]);
+      if (lat !== null && lon !== null) { g.lat = lat; g.lon = lon; }
+    }
+  } else if (/^\$..RMC,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 7) {
+      if (f[2] === 'A') {
+        const lat = nmeaCoord(f[3], f[4]), lon = nmeaCoord(f[5], f[6]);
+        if (lat !== null && lon !== null) { g.lat = lat; g.lon = lon; }
+      }
+    }
+  } else if (/^\$..GSV,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 4) { const tot = parseInt(f[3], 10); if (Number.isFinite(tot)) g.satsView = tot; }
+  }
+  return gpsRefreshText(g);
+}
+
+/* ---------- diagnostics evaluation -------------------------------- */
+function evaluateDiagnostics(txt, gpsState) {
+  const out = [];
+  const g = gpsState || newGpsState();
+  const add = (check, result, details) => out.push({ check, result, details });
+
+  // PMU
+  const mp = /PMU OK id=0x([0-9A-Fa-f]{2}) VBAT ([\d.]+)V(\(no batt\))? VBUS ([\d.]+)V(\(no vbus\))? VSYS ([\d.]+)V SOC (\S+) batt=(\d) vbus=(\d) T (\S+)/.exec(txt);
+  if (mp) {
+    const hasBatt = mp[8] === '1';
+    let d = 'id 0x' + mp[1].toUpperCase() + ' \u00b7 VBUS ' + mp[4] + ' V \u00b7 VSYS ' + mp[6] + ' V';
+    d += hasBatt ? (' \u00b7 battery ' + mp[2] + ' V, SOC ' + mp[7].replace(/^.*\//, '')) : ' \u00b7 battery not connected (USB power)';
+    d += ' \u00b7 TS temp ' + mp[10];
+    add('AXP2101 PMU', 'PASS', d);
+  } else if (/PMU OK id=0x4A/.test(txt)) add('AXP2101 PMU', 'PASS', 'responded with chip id 0x4A on I2C GPIO42/41');
+  else add('AXP2101 PMU', 'FAIL', 'no AXP2101 (id 0x4A) on I2C GPIO42/41');
+
+  // I2C device scan
+  const sc = /I2C scan \(peripheral bus 17\/18\):([\s\S]*?)I2C scan \(PMU bus 42\/41\):([\s\S]*?)(?=IMU |LoRa init|$)/.exec(txt);
+  if (sc) {
+    const devs = [];
+    const re = /0x([0-9A-Fa-f]{2})\s+([^\r\n]+)/g; let m;
+    while ((m = re.exec(sc[1] + '\n' + sc[2]))) devs.push('0x' + m[1].toUpperCase() + ' ' + m[2].trim());
+    add('I2C device scan', devs.length ? 'PASS' : 'FAIL', devs.length ? devs.join(' \u00b7 ') : 'no I2C devices answered');
+  } else add('I2C device scan', 'INFO', 'scan output not captured');
+
+  // OLED
+  const mo = /OLED OK @(0x[0-9A-Fa-f]+)/.exec(txt);
+  if (mo) add('SH1106 OLED', 'PASS', 'I2C ' + mo[1] + ' \u00b7 128x64 \u00b7 refreshed every 500 ms'); else add('SH1106 OLED', 'FAIL', 'not found at 0x3C / 0x3D');
+
+  // BME280
+  const mb = /BARO OK P ([-\d.]+) hPa T ([-\d.]+) C alt ([-\d.]+) m/.exec(txt);
+  if (mb) add('BME280 barometer', 'PASS', 'P ' + mb[1] + ' hPa \u00b7 T ' + mb[2] + ' C \u00b7 altitude ' + mb[3] + ' m');
+  else if (/BME OK @0x[0-9A-Fa-f]+/.test(txt)) add('BME280 barometer', 'PASS', 'detected on I2C 17/18 (no live pressure reading captured)');
+  else add('BME280 barometer', 'FAIL', 'no BME280/BMP280 at 0x76/0x77 on I2C 17/18');
+
+  // IMU
+  const mi = /IMU OK accelZ ([+\-\d.]+) g/.exec(txt);
+  if (mi) {
+    let d = 'vertical accel ' + mi[1] + ' g (gravity removed)';
+    const mr = /IMU raw: x ([+\-\d.]+) y ([+\-\d.]+) z ([+\-\d.]+) g/.exec(txt);
+    if (mr) d += ' \u00b7 raw x/y/z ' + mr[1] + ' / ' + mr[2] + ' / ' + mr[3] + ' g';
+    add('QMI8658 IMU (SPI)', 'PASS', d);
+  } else {
+    const mw = /IMU\(QMI8658 SPI cs34\) (OK|MISSING) whoami=(0x[0-9A-Fa-f]+)/.exec(txt);
+    if (mw && mw[1] === 'OK') add('QMI8658 IMU (SPI)', 'PASS', 'detected on SPI CS=34 (no live sample captured)');
+    else {
+      const wh = mw ? mw[2] : '?';
+      let note = 'no valid accel data; WHO_AM_I=' + wh + '; SPI CS34 SCK36 MISO37 MOSI35';
+      if (wh.toUpperCase() === '0X3E') note = 'WHO_AM_I=0x3E - known faulty-QMI8658 signature on some T-Beam Supreme boards (LilyGO issue #327); IMU unusable - use sim or bypass';
+      add('QMI8658 IMU (SPI)', 'FAIL', note);
+    }
+  }
+
+  // LoRa
+  const ml = /LORA OK\s+init=(-?\d+)\s+tx=(\d+)\s+txerr=(\d+)\s+rx=(\d+)\s+rssi_last=([-\d.]+)\s+snr=([-\d.]+)/.exec(txt) || /LORA OK\s+init=(-?\d+)\s+tx=(\d+)\s+txerr=(\d+)\s+rx=(\d+)/.exec(txt);
+  if (ml) add('SX1262 LoRa', 'PASS', 'init ok \u00b7 TX ' + ml[2] + ' (errors ' + ml[3] + ') \u00b7 RX ' + ml[4] + ' \u00b7 915 MHz SF7 BW500 CR4/8 +20 dBm');
+  else {
+    const ms = /LoRa init state=(-?\d+)/.exec(txt);
+    add('SX1262 LoRa', 'FAIL', 'radio init failed' + (ms ? ' (state ' + ms[1] + ')' : ''));
+  }
+
+  // GNSS
+  if (g.fix) add('GNSS (GPIO 8/9)', 'PASS', g.text.replace(/^GPS: /, '') + (g.lat !== null ? ' \u00b7 ' + g.lat.toFixed(5) + ', ' + g.lon.toFixed(5) : ''));
+  else if (g.seen) add('GNSS (GPIO 8/9)', 'WARN', g.text.replace(/^GPS: /, '') + ' - NMEA streaming at 9600 baud; take it outdoors for a fix');
+  else add('GNSS (GPIO 8/9)', 'WARN', 'no NMEA sentences seen yet');
+
+  // Encoder
+  const me = /\[ENC\] count=(-?\d+) rpm=([-\d.]+) dir=(-?\d+) cpr=([\d.]+) ok=(\d)/.exec(txt);
+  if (me) {
+    if (me[5] === '1') add('Encoder (GPIO2 / GPIO48)', 'PASS', 'pulses seen \u00b7 count ' + me[1] + ' \u00b7 ' + me[4] + ' counts/rev');
+    else add('Encoder (GPIO2 / GPIO48)', 'WARN', 'no pulses yet - run the encoder accuracy test (or spin the motor by hand)');
+  } else add('Encoder (GPIO2 / GPIO48)', 'WARN', 'no encoder reply');
+
+  // Motor driver
+  add('Motor driver DRV8838', 'INFO', 'software cannot sense motion directly - use Motor Fwd/Rev + the encoder bench (EN=GPIO39, PH=GPIO38, nSLEEP held high on carrier; VIN = 5 V motor supply, VCC = 3V3, common GND)');
+  return out;
+}
+
+/* ---------- encoder accuracy test math ----------------------------- */
+function summarizeEncoder(rows, cpr) {
+  cpr = toNum(cpr, 0) > 0 ? toNum(cpr, 0) : 528;
+  const valid = rows.filter(r => r.counts !== null && r.counts !== undefined);
+  const fwd = valid.filter(r => r.dir === 'fwd');
+  const rev = valid.filter(r => r.dir === 'rev');
+  const ref = fwd.length ? fwd : rev;
+  const vals = ref.map(r => Math.abs(r.counts));
+  const mean = avg(vals), sd = stdev(vals);
+  const spread = vals.length > 1 && mean > 0 ? (Math.max.apply(null, vals) - Math.min.apply(null, vals)) / mean * 100 : 0;
+  const meanRpm = avg(ref.map(r => Math.abs(r.rpm)));
+  let ratio = null;
+  if (fwd.length && rev.length) {
+    const sf = fwd.reduce((a, r) => a + Math.abs(r.counts), 0), sr = rev.reduce((a, r) => a + Math.abs(r.counts), 0);
+    if (sf > 0) ratio = sr / sf;
+  }
+  const pulses = rows.filter(r => r.counts !== null && r.counts !== 0).length;
+  let verdict, message;
+  if (!pulses) {
+    verdict = 'FAIL';
+    message = 'No encoder pulses detected. Check wiring (A=GPIO2, B=GPIO48), 3.3 V-safe encoder outputs, common GND, and that the encoder is coupled to the motor shaft.';
+  } else if (spread > 15) {
+    verdict = 'WARN';
+    message = 'Counts vary between trials: range spread ' + spread.toFixed(1) + '% of mean (stdev ' + sd.toFixed(1) + ' counts). Try more trials, check encoder coupling and the motor supply.';
+  } else if (ratio !== null && Math.abs(ratio - 1) > 0.15) {
+    verdict = 'WARN';
+    message = 'Forward counts are repeatable (spread ' + spread.toFixed(1) + '%), but the reverse pass differs by ' + ((ratio - 1) * 100).toFixed(1) + '% (ratio ' + ratio.toFixed(3) + '). Check direction-dependent drag or encoder direction logic.';
+  } else {
+    verdict = 'PASS';
+    message = 'Encoder counts are repeatable: range spread ' + spread.toFixed(1) + '% of mean, stdev ' + sd.toFixed(1) + ' counts' + (ratio !== null ? ', forward/reverse ratio ' + ratio.toFixed(3) : '') + '.';
+  }
+  return { mean, sd, spread, meanRevs: mean / cpr, meanRpm, ratio, pulses, verdict, message, fwdCount: fwd.length, revCount: rev.length, refCount: ref.length, cpr };
+}
+function encoderRowDeviation(row, summary) {
+  if (!summary || row.counts === null || row.dir !== 'fwd' || !(summary.mean > 0)) return null;
+  return (Math.abs(row.counts) - summary.mean) / summary.mean * 100;
+}
+function buildEncoderCsv(rows, summary, meta) {
+  const lines = [];
+  lines.push('# T-Beam Supreme encoder accuracy test');
+  lines.push(['pwm', 'run_ms', 'trials', 'counts_per_rev', 'mean_counts', 'stdev_counts', 'spread_pct', 'mean_rpm', 'fwd_rev_ratio', 'verdict'].join(','));
+  lines.push([meta.pwm, meta.dur, meta.trials, summary.cpr, summary.mean.toFixed(2), summary.sd.toFixed(2), summary.spread.toFixed(2), summary.meanRpm.toFixed(2), summary.ratio === null ? '' : summary.ratio.toFixed(4), summary.verdict].join(','));
+  lines.push('');
+  lines.push(['dir', 'trial', 'counts', 'revolutions', 'mean_rpm', 'deviation_vs_mean_pct', 'pulses_seen', 'note'].join(','));
+  for (const r of rows) {
+    const dev = encoderRowDeviation(r, summary);
+    const note = r.counts === null ? 'no reply' : (!r.ok ? 'no pulses' : (r.dir === 'fwd' ? 'reference' : 'reverse'));
+    lines.push([r.dir, r.trial, r.counts === null ? '' : r.counts, (r.counts === null ? 0 : r.counts / summary.cpr).toFixed(3), Math.abs(r.rpm).toFixed(2), dev === null ? '' : dev.toFixed(2), r.ok ? 1 : 0, note].join(','));
+  }
+  lines.push('');
+  lines.push('# verdict: ' + summary.message);
+  return lines.join('\n') + '\n';
+}
+
+/* ---------- demo mission (physics mirror of the firmware sim) ------ */
+function createDemoMission() {
+  return { pad: 1.0, burn: 1.2, apogee: 140, t: 0, v: 0, alt: 0, peak: 0, accel: 0, landed: false, groundT: 0, uptime: 0, tx: 0, state: 'ARMED', stateSince: 0, lastTx: 0, done: false };
+}
+function resetDemoMission(D) {
+  D.t = 0; D.v = 0; D.alt = 0; D.peak = 0; D.accel = 0; D.landed = false; D.groundT = 0; D.state = 'ARMED'; D.stateSince = D.uptime; D.done = false;
+  return D;
+}
+function stepDemoMission(D, dt) {
+  const g0 = 9.80665, paraV = 8.0;
+  D.uptime += dt * 1000;
+  if (D.landed) { D.groundT += dt; if (D.groundT >= 3.5) resetDemoMission(D); }
+  const tm = D.t + dt / 2;                 // phase is decided at the step midpoint (no off-by-one at boundaries)
+  const vbo = (-g0 * D.burn + Math.sqrt(g0 * g0 * D.burn * D.burn + 8 * g0 * D.apogee)) / 2;
+  const aBurn = vbo / D.burn;
+  let accel = 0;
+  if (D.landed) {
+    accel = 0;
+  } else if (tm < D.pad) { accel = 0; D.v = 0; D.alt = 0; }
+  else if (tm < D.pad + D.burn) { accel = aBurn; }
+  else {
+    accel = -g0;
+    const altNext = D.alt + 0.5 * (D.v + (D.v + accel * dt)) * dt;
+    if (altNext < D.apogee * 0.9 && D.v + accel * dt < -paraV) accel = (-paraV - D.v) / dt;
+  }
+  if (!D.landed) {
+    let vNew = D.v + accel * dt, aNew = D.alt + 0.5 * (D.v + vNew) * dt;
+    if (tm > D.pad + D.burn && aNew <= 0 && vNew <= 0) { aNew = 0; vNew = 0; accel = 0; D.landed = true; D.groundT = 0; }
+    D.v = vNew; D.alt = aNew;
+  }
+  D.t += dt;
+  if (D.alt > D.peak) D.peak = D.alt;
+  let state;
+  if (D.landed) state = 'LANDED';
+  else if (tm < D.pad) state = 'ARMED';
+  else if (tm < D.pad + D.burn) state = 'BURN';
+  else if (D.v <= -paraV + 0.05) state = 'DESCENT';
+  else state = 'COAST';
+  if (state !== D.state) { D.state = state; D.stateSince = D.uptime; }
+  if (D.uptime - D.lastTx >= 500) { D.lastTx = D.uptime; D.tx++; }
+  const stateMs = Math.round(D.uptime - D.stateSince);
+  const upS = D.uptime / 1000;
+  return ['$FC', D.state, 'SIM', (accel / g0).toFixed(2), D.alt.toFixed(2), D.peak.toFixed(2), '0.000', '5.090', '5.090', '-1',
+    String(Math.round(D.uptime)), '0', '1', '1', String(D.tx), '0', '0', '0.0', '0.0', String(stateMs), '5', '0', '0.00', '0'];
+}
+
+/* ---------- command / regex helpers for tests ---------------------- */
+function parseEncoderReply(text) {
+  const m = /\[ENC\] count=(-?\d+) rpm=([-\d.]+) dir=(-?\d+) cpr=([\d.]+) ok=(\d)/.exec(text);
+  if (!m) return null;
+  return { counts: parseInt(m[1], 10), rpm: parseFloat(m[2]), dir: parseInt(m[3], 10), cpr: parseFloat(m[4]), ok: m[5] === '1' };
+}
+
+const PURE = {
+  STATES, STATE_CLASS, CSV_HEADER, niceStep, computeChartScale, parseFcFields, telemetryCsvRow, parseLoraRxLine,
+  newGpsState, parseGpsSentence, evaluateDiagnostics, summarizeEncoder, encoderRowDeviation, buildEncoderCsv,
+  createDemoMission, stepDemoMission, resetDemoMission, parseEncoderReply, toNum, clamp, avg, stdev, stamp, clockTime, hex4, pad2
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = PURE;
+if (typeof document === 'undefined') return;
+
+/* =====================================================================
+ * 2. BROWSER APP (DOM)
+ * ===================================================================== */
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const S = {
+  port: null, reader: null, writer: null, kind: 'none', connecting: false,
+  buf: '', rawLines: [], captureRaw: false,
+  lastTelem: null, lastTelemAt: 0, altSeries: [], csvRows: [],
+  gps: newGpsState(), busy: false, encCsv: null, encMeta: null, encScan: [],
+  cmdHistory: [], cmdIdx: -1, chartWindow: 30, chartPending: false,
+  logCount: 0, demo: null, demoHeld: false
+};
+
+/* ------------------------------------------------------------ small UI helpers */
+function toast(msg, type) {
+  const host = $('toasts'); if (!host) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || 'info');
+  const dot = document.createElement('span'); dot.className = 'toast-dot';
+  const tx = document.createElement('span'); tx.textContent = msg;
+  el.appendChild(dot); el.appendChild(tx); host.appendChild(el);
+  setTimeout(() => el.classList.add('show'), 10);
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 4200);
+}
+function log(msg, cls) {
+  const box = $('logBox');
+  const row = document.createElement('div');
+  row.className = 'log-row ' + (cls || 'log-dim');
+  const t = document.createElement('span'); t.className = 'log-t'; t.textContent = clockTime();
+  const b = document.createElement('span'); b.className = 'log-m'; b.textContent = msg;
+  row.appendChild(t); row.appendChild(b);
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.appendChild(row);
+  while (box.childNodes.length > MAX_LOG_ROWS) box.removeChild(box.firstChild);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function setText(id, text) { const el = $(id); if (el && el.textContent !== text) el.textContent = text; }
+function setPill(el, text, cls) { if (!el) return; el.textContent = text; el.className = 'pill ' + (cls || 'off'); }
+function setBusy(b) {
+  S.busy = b;
+  document.querySelectorAll('[data-lock]').forEach(el => { el.disabled = b; });
+  document.body.classList.toggle('busy', b);
+}
+
+/* ------------------------------------------------------------ tabs */
+function switchTab(name) {
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  if (name === 'flight') requestChart();
+}
+
+/* ------------------------------------------------------------ serial */
+function webSerialAvailable() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
+
+function setConnUI() {
+  const btn = $('btnConnect');
+  if (S.kind === 'usb') {
+    btn.textContent = 'Disconnect'; btn.classList.remove('primary'); btn.classList.add('danger');
+    setPill($('connStatus'), 'USB connected', 'on');
+  } else if (S.kind === 'demo') {
+    btn.textContent = 'Connect USB'; btn.classList.remove('danger'); btn.classList.add('primary');
+    setPill($('connStatus'), 'Demo Mode (no hardware)', 'demo');
+  } else {
+    btn.textContent = 'Connect USB'; btn.classList.remove('danger'); btn.classList.add('primary');
+    setPill($('connStatus'), 'Not connected', 'off');
+  }
+  $('btnDemo').textContent = S.kind === 'demo' ? 'Stop Demo' : 'Demo Mode';
+  $('btnDemo').disabled = S.kind === 'usb';
+  document.body.classList.toggle('is-demo', S.kind === 'demo');
+}
+
+async function requestAndConnect() {
+  if (S.connecting) return;
+  if (S.kind === 'usb') { await disconnectUSB(); return; }
+  if (S.kind === 'demo') stopDemo();
+  if (!webSerialAvailable()) {
+    log('Web Serial is not available in this browser. Open index.html in Microsoft Edge or Google Chrome.', 'log-bad');
+    toast('Use Edge or Chrome for USB (Web Serial)', 'bad');
+    return;
+  }
+  S.connecting = true;
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200, bufferSize: 4096 });
+    S.port = port; S.writer = port.writable.getWriter();
+    S.kind = 'usb'; S.buf = ''; S.lastTelemAt = 0;
+    setConnUI();
+    const info = port.getInfo ? port.getInfo() : {};
+    const name = info.usbVendorId ? ('USB ' + hex4(info.usbVendorId) + ':' + hex4(info.usbProductId)) : 'serial port';
+    log('Connected over USB (' + name + ') at 115200 baud', 'log-good');
+    toast('Connected: ' + name, 'good');
+    readLoop(port);
+    await sleep(250);
+    sendCommand('tele on', true);
+    await sleep(200);
+    sendCommand('status', true);
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') log('Port selection cancelled', 'log-warn');
+    else { log('Open failed: ' + (e && e.message ? e.message : e), 'log-bad'); toast('Could not open the serial port', 'bad'); }
+    S.connecting = false;
+    if (S.kind !== 'usb') { S.port = null; S.writer = null; S.kind = 'none'; setConnUI(); }
+  }
+}
+
+async function readLoop(port) {
+  const decoder = new TextDecoderStream();
+  const pipe = port.readable.pipeTo(decoder.writable).catch(() => {});
+  S.reader = decoder.readable.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await S.reader.read();
+      if (done) break;
+      if (value) onData(value);
+    }
+  } catch (e) { /* port closed or unplugged */ }
+  finally {
+    try { S.reader.releaseLock(); } catch (e) {}
+    S.reader = null;
+    try { await pipe; } catch (e) {}
+    if (S.kind === 'usb') { await cleanupAfterClose(); log('USB connection lost', 'log-warn'); toast('USB connection lost', 'warn'); }
+  }
+}
+
+async function cleanupAfterClose() {
+  try { if (S.writer) S.writer.releaseLock(); } catch (e) {}
+  try { if (S.port) await S.port.close(); } catch (e) {}
+  S.writer = null; S.port = null; S.connecting = false;
+  S.kind = 'none'; S.buf = '';
+  setConnUI();
+  setBusy(false);
+}
+
+async function disconnectUSB() {
+  try { if (S.reader) await S.reader.cancel(); } catch (e) {}
+  await sleep(100);
+  if (S.kind === 'usb') await cleanupAfterClose();
+  log('Disconnected', 'log-warn');
+}
+
+async function sendCommand(cmd, silent) {
+  if (S.kind !== 'usb' || !S.writer) {
+    if (!silent) {
+      if (S.kind === 'demo') log('> ' + cmd + '   (Demo Mode - no hardware)', 'log-cmd');
+      else { log("Not connected - '" + cmd + "' was not sent. Click Connect USB first.", 'log-warn'); toast('Not connected', 'warn'); }
+    }
+    return false;
+  }
+  try {
+    await S.writer.write(new TextEncoder().encode(cmd + '\n'));
+    log('> ' + cmd, 'log-cmd');
+    return true;
+  } catch (e) {
+    log('send failed: ' + e.message, 'log-bad'); toast('Send failed', 'bad');
+    return false;
+  }
+}
+
+function onData(txt) {
+  S.buf += txt;
+  let idx;
+  while ((idx = S.buf.indexOf('\n')) >= 0) {
+    const line = S.buf.slice(0, idx).replace(/\r$/, '');
+    S.buf = S.buf.slice(idx + 1);
+    processLine(line);
+  }
+  if (S.buf.length > 8192) S.buf = '';
+}
+
+/* ------------------------------------------------------------ line handling */
+function addRaw(line) {
+  S.rawLines.push(line);
+  if (S.rawLines.length > MAX_RAW_LINES) S.rawLines.splice(0, 600);
+  if (S.captureRaw) {
+    const box = $('rawBox');
+    box.textContent += line + '\n';
+    if (box.textContent.length > 60000) box.textContent = box.textContent.slice(-40000);
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function processLine(raw) {
+  const line = String(raw).trim();
+  if (!line) return;
+  if (line.indexOf('[GPS]') === 0) { parseGpsSentence(line.slice(5).trim(), S.gps); renderGps(); return; }
+  addRaw(line);
+  if (line.indexOf('$FC,') === 0) {
+    const before = S.lastTelem ? S.lastTelem.state : null;
+    const t = parseFcFields(line.split(','), 'USB', 0, 0, S.lastTelem);
+    if (t) applyTelemetry(t, before);
+    return;
+  }
+  if (line.indexOf('[LORA RX]') === 0) {
+    const p = parseLoraRxLine(line);
+    if (p) {
+      log('LORA RX #' + p.count + '  RSSI ' + p.rssi.toFixed(1) + ' dBm  SNR ' + p.snr.toFixed(1) + ' dB  ' + p.payload, 'log-lora');
+      if (p.payload.indexOf('FC,') === 0) {
+        const before = S.lastTelem ? S.lastTelem.state : null;
+        const t = parseFcFields(p.payload.split(','), 'LoRa', p.rssi, p.snr, S.lastTelem);
+        if (t) { t.rx = Math.max(t.rx, p.count); applyTelemetry(t, before); }
+      }
+    } else log(line, 'log-lora');
+    return;
+  }
+  if (line.indexOf('[ENCSCAN]') === 0) {
+    log(line, 'log-lora');
+    const m = /ACTIVE GPIO(\d+)\s+edges=(\d+) rate=([\d.]+)Hz low=(\d+)%/.exec(line);
+    if (m) S.encScan.push({ pin: parseInt(m[1], 10), edges: parseInt(m[2], 10), rate: parseFloat(m[3]) });
+    if (/no toggling pin found/.test(line)) {
+      setText('encScanResult', 'Pin scan: no GPIO toggled on any safe pin. Check encoder power (VCC/GND), the signal wires, and that the shaft actually turns.');
+      toast('No encoder activity found on any GPIO', 'bad');
+    }
+    if (/GPIO6 at ~2 Hz is the GPS PPS/.test(line)) {
+      const cands = S.encScan.filter(x => x.pin !== 6).sort((a, b) => b.edges - a.edges);
+      if (cands.length) {
+        setText('encScanResult', 'Pin scan: ' + S.encScan.map(x => 'GPIO' + x.pin + ' (' + x.edges + ' edges)').join(', ') + '. Candidate encoder channels: ' + cands.map(x => 'GPIO' + x.pin).join(' & ') + '  (GPIO6 = GPS PPS, ignore it).');
+        toast('Encoder pins: ' + cands.map(x => 'GPIO' + x.pin).join(', '), 'good');
+      } else {
+        setText('encScanResult', 'Pin scan: only GPIO6 (GPS PPS, 1 Hz) toggled. No encoder pulses on any GPIO - check encoder VCC/GND/signal wiring, or whether the shaft spins.');
+        toast('Only GPS PPS toggled - no encoder signal found', 'bad');
+      }
+    }
+    return;
+  }
+  if (line.indexOf('[FSM]') === 0 || line.indexOf('[SIM]') === 0) { log(line, line.indexOf('WARNING') >= 0 ? 'log-warn' : 'log-fsm'); return; }
+  if (line.indexOf('[LORA TX]') === 0 || line.indexOf('[MOTOR]') === 0) { log(line, 'log-warn'); return; }
+  if (line.indexOf('[ENC]') === 0 || line.indexOf('[INJECT]') === 0) { log(line, 'log-purple'); return; }
+  if (line.indexOf('$') === 0) return;
+  log(line, 'log-dim');
+}
+
+function applyTelemetry(t, prevState) {
+  if (t.reboot && S.lastTelem) {
+    S.altSeries = [];
+    log('Telemetry uptime reset (flight computer restarted) - chart cleared', 'log-warn');
+  }
+  const prev = S.lastTelem;
+  S.lastTelem = t; S.lastTelemAt = performance.now();
+  if (prevState !== t.state) {
+    const what = prev ? (prevState + ' \u2192 ' + t.state) : ('first state: ' + t.state);
+    log('[STATE] ' + what + '  (' + t.src + ', ' + t.via + ')  alt ' + t.alt.toFixed(1) + ' m', 'log-fsm');
+  }
+  const rel = t.uptime / 1000;
+  S.altSeries.push({ t: rel, alt: t.alt });
+  if (S.altSeries.length > MAX_SERIES) S.altSeries.splice(0, 1500);
+  const row = telemetryCsvRow(t);
+  S.csvRows.push(row);
+  if (S.csvRows.length > MAX_CSV_ROWS) S.csvRows.splice(0, 5000);
+  renderTelemetry(t);
+  requestChart();
+}
+
+/* ------------------------------------------------------------ rendering: flight */
+function renderGps() {
+  const g = S.gps, el = $('gpsStatus');
+  if (!el) return;
+  el.textContent = g.text;
+  el.className = 'pill ' + (g.fix ? 'fix' : (g.seen ? 'gps-seen' : 'off'));
+  const chip = $('sysGps');
+  if (chip) { chip.className = 'chip ' + (g.fix ? 'ok' : (g.seen ? 'warn' : 'neutral')); chip.lastElementChild.textContent = g.fix ? 'FIX' : (g.seen ? 'NO FIX' : '--'); }
+  $('sysGpsDetail').textContent = g.seen ? (g.fix ? (g.sats + ' sats \u00b7 ' + (g.alt !== null ? g.alt + ' m' : 'alt n/a') + (g.lat !== null ? ' \u00b7 ' + g.lat.toFixed(4) + ', ' + g.lon.toFixed(4) : '')) : (g.sats + ' in use \u00b7 ' + g.satsView + ' in view \u00b7 searching')) : 'no NMEA yet';
+}
+
+function fmtSigned(v, digits, unit) { return (v >= 0 ? '+' : '') + v.toFixed(digits) + (unit || ''); }
+
+function renderTelemetry(t) {
+  const badge = $('stateBadge');
+  badge.textContent = t.state;
+  badge.className = 'state-word ' + (STATE_CLASS[t.state] || 'idle');
+  $('heroCard').className = 'card hero span-12 ' + (STATE_CLASS[t.state] || 'idle');
+  // stepper
+  const cur = STATES.indexOf(t.state);
+  document.querySelectorAll('#stepper .step').forEach((el, i) => {
+    el.classList.toggle('done', i < cur);
+    el.classList.toggle('active', i === cur);
+  });
+  // meta
+  setText('metaSrc', t.src + (t.compact ? ' \u00b7 LoRa compact' : ''));
+  setText('metaSrcVia', t.via === 'LoRa' ? 'via LoRa radio' : 'via USB serial');
+  setText('metaStateTime', (t.stateMs / 1000).toFixed(1) + ' s');
+  setText('metaUptime', (t.uptime / 1000).toFixed(1) + ' s');
+  setText('metaDebounce', 'last state change seen at ' + (t.stateMs / 1000).toFixed(1) + ' s in state');
+  $('srcChip').textContent = t.src;
+  $('srcChip').className = 'chip ' + (t.src === 'SIM' ? 'sim' : 'live');
+  $('viaChip').textContent = t.via === 'LoRa' ? 'LoRa' : 'USB';
+  $('viaChip').className = 'chip ' + (t.via === 'LoRa' ? 'lora' : 'usb');
+  // KPI tiles
+  setText('kAlt', t.alt.toFixed(1)); setText('kAltSub', t.alt >= 1000 ? (t.alt / 1000).toFixed(2) + ' km above pad' : 'metres above pad');
+  setText('kPeak', t.peak.toFixed(1)); setText('kPeakSub', t.peak > 0 ? 'apogee recorded' : 'waiting for flight');
+  setText('kVspd', t.vspd === null ? '--' : fmtSigned(t.vspd, 1));
+  setText('kVspdSub', t.vspd === null ? 'needs 2 samples' : (t.vspd > 0.5 ? 'climbing' : (t.vspd < -0.5 ? 'falling' : 'level')));
+  setText('kAccel', fmtSigned(t.accel, 2)); setText('kAccelSub', 'g (gravity removed)'); $('kAccel').className = 'kpi-value ' + (t.accel > 2 ? 'hot' : (t.accel < -0.3 ? 'cold' : ''));
+  // battery tile
+  if (t.vbat > 0.5) {
+    setText('kBat', t.vbat.toFixed(2) + ' V'); setText('kBatSub', (t.soc >= 0 ? t.soc + '% \u00b7 ' : '') + (t.vbus > 1 ? 'charging/USB ' + t.vbus.toFixed(2) + ' V' : 'on battery'));
+    const pct = t.soc >= 0 ? clamp(t.soc, 0, 100) : clamp((t.vbat - 3.2) / (4.2 - 3.2) * 100, 0, 100);
+    $('batBar').style.width = pct + '%'; $('batBar').className = 'bar-fill ' + (pct < 20 ? 'bad' : (pct < 45 ? 'warn' : 'good'));
+  } else {
+    setText('kBat', 'USB power'); setText('kBatSub', 'no battery connected' + (t.vbus > 1 ? ' \u00b7 VBUS ' + t.vbus.toFixed(2) + ' V' : ''));
+    $('batBar').style.width = '0%'; $('batBar').className = 'bar-fill';
+  }
+  setText('kRadio', 'TX ' + t.tx + ' / RX ' + t.rx); setText('kRadioSub', t.txerr > 0 ? (t.txerr + ' TX errors') : (t.rx > 0 ? (t.rssi.toFixed(1) + ' dBm \u00b7 SNR ' + t.snr.toFixed(1) + ' dB') : 'no LoRa packets received yet'));
+  // systems rail
+  setChip('sysImu', t.imu ? 'OK' : 'FAIL', t.imu ? 'ok' : 'bad');
+  setChip('sysBaro', t.bme ? 'OK' : '--', t.bme ? 'ok' : 'bad');
+  setChip('sysLora', t.lora ? 'OK' : 'FAIL', t.lora ? 'ok' : 'bad');
+  setChip('sysEnc', t.encCount !== 0 ? (t.encCount + ' cts') : (t.motor ? 'SPINNING' : 'IDLE'), t.encCount !== 0 ? 'ok' : (t.motor ? 'warn' : 'neutral'));
+  setText('sysRadioTx', String(t.tx)); setText('sysRadioErr', String(t.txerr)); setText('sysRadioRx', String(t.rx));
+  setText('sysRssi', t.rx > 0 || t.via === 'LoRa' ? (t.rssi.toFixed(1) + ' dBm') : '--');
+  setText('sysSnr', t.rx > 0 || t.via === 'LoRa' ? (t.snr.toFixed(1) + ' dB') : '--');
+  setText('sysImuOk', t.imu ? 'OK' : 'FAIL'); setText('sysBaroOk', t.bme ? 'OK' : '--');
+  const bars = $('sysRssiBars').children;
+  const lit = (t.rx > 0 || t.via === 'LoRa') ? clamp(Math.round((t.rssi + 120) / 9), 0, 5) : 0;
+  for (let i = 0; i < bars.length; i++) bars[i].classList.toggle('on', i < lit);
+  setText('sysVbat', t.vbat > 0.5 ? (t.vbat.toFixed(2) + ' V') : 'no battery');
+  setText('sysVbus', t.vbus.toFixed(2) + ' V'); setText('sysVsys', t.vsys > 0 ? (t.vsys.toFixed(2) + ' V') : '--');
+  setText('sysEncDetail', t.encCount + ' counts \u00b7 ' + t.encRpm.toFixed(1) + ' rpm \u00b7 motor ' + (t.motor ? 'RUN' : 'STOP'));
+  setText('encLive', 'encoder count ' + t.encCount + '  \u00b7  rpm ' + t.encRpm.toFixed(1) + '  \u00b7  dir ' + (t.encRpm > 0.5 ? '+1' : (t.encRpm < -0.5 ? '-1' : '0')) + '  \u00b7  motor ' + (t.motor ? 'RUN' : 'STOP'));
+  // stuck / stale indicator
+  $('staleNote').classList.remove('show');
+}
+function setChip(id, text, cls) {
+  const el = $(id); if (!el) return;
+  el.className = 'chip ' + cls;
+  el.lastElementChild.textContent = text;
+}
+
+/* ------------------------------------------------------------ chart */
+function requestChart() {
+  if (S.chartPending) return;
+  S.chartPending = true;
+  requestAnimationFrame(() => { S.chartPending = false; drawChart(); });
+}
+function drawChart() {
+  const cv = $('chart');
+  if (!cv || cv.offsetParent === null) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const padL = 58, padR = 18, padT = 18, padB = 34;
+  const pw = Math.max(10, W - padL - padR), ph = Math.max(10, H - padT - padB);
+  const sc = computeChartScale(S.altSeries, S.chartWindow, 0);
+  const X = t => padL + clamp((t - sc.t0) / (sc.t1 - sc.t0), 0, 1) * pw;
+  const Y = a => padT + ph - clamp(a / sc.yMax, 0, 1) * ph;
+
+  // plot background
+  const bg = g.createLinearGradient(0, padT, 0, padT + ph);
+  bg.addColorStop(0, 'rgba(42, 120, 190, 0.10)'); bg.addColorStop(1, 'rgba(12, 18, 28, 0.0)');
+  g.fillStyle = bg; g.fillRect(padL, padT, pw, ph);
+
+  g.font = '11px "Segoe UI", system-ui, sans-serif';
+  g.lineWidth = 1;
+  // horizontal grid + y labels
+  for (let v = 0; v <= sc.yMax + 1e-9; v += sc.stepY) {
+    const y = Math.round(Y(v)) + 0.5;
+    g.strokeStyle = v === 0 ? '#33415c' : '#1a2232';
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke();
+    g.fillStyle = '#7f8ca6'; g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : String(Number(v.toPrecision(6))), padL - 10, y);
+  }
+  // vertical grid + x labels
+  const startX = Math.ceil(sc.t0 / sc.stepX) * sc.stepX;
+  for (let v = startX; v <= sc.t1 + 1e-9; v += sc.stepX) {
+    const x = Math.round(X(v)) + 0.5;
+    g.strokeStyle = '#1a2232';
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke();
+    g.fillStyle = '#7f8ca6'; g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(Number(v.toPrecision(6)) + ' s', x, padT + ph + 9);
+  }
+  g.strokeStyle = '#33415c'; g.strokeRect(padL + 0.5, padT + 0.5, pw - 1, ph - 1);
+
+  // series
+  const pts = [];
+  for (const p of S.altSeries) { if (p.t >= sc.t0 - sc.stepX && p.t <= sc.t1 + 1e-9) pts.push(p); }
+  const n = S.altSeries.length;
+  if (n >= 2 && pts.length >= 2) {
+    const maxPts = Math.max(200, Math.floor(pw * 1.5));
+    const stride = Math.max(1, Math.floor(pts.length / maxPts));
+    const sample = [];
+    for (let i = 0; i < pts.length; i += stride) sample.push(pts[i]);
+    if (sample[sample.length - 1] !== pts[pts.length - 1]) sample.push(pts[pts.length - 1]);
+    // area fill
+    g.beginPath();
+    g.moveTo(X(sample[0].t), Y(0));
+    for (const p of sample) g.lineTo(X(p.t), Y(p.alt));
+    g.lineTo(X(sample[sample.length - 1].t), Y(0));
+    g.closePath();
+    const grad = g.createLinearGradient(0, padT, 0, padT + ph);
+    grad.addColorStop(0, 'rgba(86, 190, 255, 0.30)'); grad.addColorStop(1, 'rgba(86, 190, 255, 0.02)');
+    g.fillStyle = grad; g.fill();
+    // line glow + line
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    const drawLine = () => { g.beginPath(); sample.forEach((p, i) => { const x = X(p.t), y = Y(p.alt); if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); }); };
+    g.strokeStyle = 'rgba(86, 190, 255, 0.20)'; g.lineWidth = 7; drawLine(); g.stroke();
+    g.strokeStyle = '#59c3ff'; g.lineWidth = 2.2; drawLine(); g.stroke();
+    // apogee dashed
+    const t = S.lastTelem;
+    if (t && t.peak > 0) {
+      const ya = Math.round(Y(t.peak)) + 0.5;
+      g.setLineDash([6, 5]); g.strokeStyle = 'rgba(255, 183, 77, 0.85)'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(padL, ya); g.lineTo(padL + pw, ya); g.stroke(); g.setLineDash([]);
+      const label = 'apogee ' + t.peak.toFixed(1) + ' m';
+      g.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      const tw = g.measureText(label).width + 14;
+      g.fillStyle = 'rgba(40, 30, 10, 0.85)'; g.fillRect(padL + 8, ya - 20, tw, 17);
+      g.fillStyle = '#ffbe66'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(label, padL + 15, ya - 11);
+    }
+    // latest point
+    const last = S.altSeries[n - 1];
+    if (last.t >= sc.t0) {
+      const lx = X(last.t), ly = Y(last.alt);
+      g.beginPath(); g.arc(lx, ly, 7, 0, Math.PI * 2); g.fillStyle = 'rgba(86, 190, 255, 0.25)'; g.fill();
+      g.beginPath(); g.arc(lx, ly, 3.5, 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill();
+      const lab = last.alt.toFixed(1) + ' m';
+      g.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      const tw2 = g.measureText(lab).width + 12;
+      let bx = lx - tw2 - 10; if (bx < padL + 4) bx = lx + 10; if (bx + tw2 > padL + pw - 4) bx = padL + pw - tw2 - 4;
+      let by = ly - 26; if (by < padT + 2) by = ly + 10;
+      g.fillStyle = 'rgba(12, 20, 32, 0.88)'; g.fillRect(bx, by, tw2, 18);
+      g.strokeStyle = 'rgba(86, 190, 255, 0.5)'; g.strokeRect(bx + 0.5, by + 0.5, tw2 - 1, 17);
+      g.fillStyle = '#d9efff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(lab, bx + 6, by + 9.5);
+    }
+  } else {
+    g.fillStyle = '#7f8ca6'; g.font = '13px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Waiting for telemetry \u2014 click Connect USB or Demo Mode', padL + pw / 2, padT + ph / 2);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  // window badge
+  setText('chartInfo', S.altSeries.length + ' samples \u00b7 ' + (S.chartWindow ? ('last ' + S.chartWindow + ' s') : 'full flight') + ' \u00b7 y-max ' + sc.yMax + ' m');
+}
+
+/* ------------------------------------------------------------ CSV downloads */
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function downloadCsv() {
+  if (!S.csvRows.length) { toast('No telemetry captured yet', 'warn'); return; }
+  download('flight_' + stamp() + '.csv', CSV_HEADER + '\n' + S.csvRows.join('\n') + '\n');
+  log('CSV downloaded (' + S.csvRows.length + ' rows)', 'log-good'); toast('CSV downloaded', 'good');
+}
+
+/* ------------------------------------------------------------ demo mode */
+function startDemo() {
+  if (S.kind === 'usb') { log('Disconnect USB first to use Demo Mode', 'log-warn'); return; }
+  if (S.kind === 'demo') { stopDemo(); return; }
+  S.kind = 'demo'; S.demo = createDemoMission(); S.lastTelemAt = performance.now();
+  setConnUI(); switchTab('flight');
+  log('Demo Mode started: simulated 140 m flight, repeating. No hardware is being controlled.', 'log-good');
+  toast('Demo Mode: simulated flight running', 'info');
+  S.demo.timer = setInterval(() => {
+    if (S.kind !== 'demo' || !S.demo) return;
+    const fields = stepDemoMission(S.demo, 0.1);
+    const before = S.lastTelem ? S.lastTelem.state : null;
+    const t = parseFcFields(fields, 'USB', 0, 0, S.lastTelem);
+    if (t) applyTelemetry(t, before);
+  }, 100);
+}
+function stopDemo() {
+  if (S.demo && S.demo.timer) clearInterval(S.demo.timer);
+  S.demo = null; S.kind = 'none';
+  setConnUI();
+  log('Demo Mode stopped', 'log-warn');
+}
+
+/* ------------------------------------------------------------ quick commands */
+function addButton(parent, label, cmd, cls, lock) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn ' + (cls || '');
+  b.textContent = label;
+  if (lock) b.setAttribute('data-lock', '1');
+  b.addEventListener('click', () => { sendCommand(cmd); });
+  parent.appendChild(b);
+  return b;
+}
+function buildQuickButtons() {
+  const q = $('quickCmds');
+  [
+    ['Status', 'status'], ['Sensors', 'sensors'], ['I2C scan', 'scan'], ['PMU regs', 'onboard'],
+    ['Sim 40 m', 'sim 1 1 40'], ['Sim 150 m', 'sim 1.5 1.5 150'], ['Reset', 'reset'], ['RX info', 'rx'],
+    ['ARM / DISARM', 'arm'], ['Encoder', 'enc'], ['Enc reset', 'enc reset'], ['Telemetry OFF', 'tele off'],
+    ['Motor Fwd 800ms', 'm fwd 800'], ['Motor STOP', 'm stop'], ['Telemetry ON', 'tele on'], ['LoRa TX test', 'tx HELLO_FC']
+  ].forEach(c => addButton(q, c[0], c[1]));
+  const fsm = $('fsmButtons');
+  [['ARM (pad)', 'inject armed 8'], ['Burn', 'inject burn 8'], ['Coast', 'inject coast 35'], ['Descent', 'inject descent 12'], ['Landed', 'inject landed 10'], ['RESET', 'reset']]
+    .forEach(c => addButton(fsm, c[0], c[1], 'small', true));
+  const sim = $('simButtons');
+  [['Sim 40 m', 'sim 1 1 40'], ['Sim 150 m', 'sim 1.5 1.5 150'], ['Sim 500 m', 'sim 2 2 500'], ['RESET', 'reset']]
+    .forEach(c => addButton(sim, c[0], c[1], 'small', true));
+  const lora = $('loraButtons');
+  [['LoRa TX test', 'tx GROUND_STATION_TEST'], ['RX info', 'rx'], ['LoRa re-init', 'lora'], ['Telemetry ON', 'tele on'], ['Telemetry OFF', 'tele off'], ['Telemetry 1 Hz', 'tele rate 1000']]
+    .forEach(c => addButton(lora, c[0], c[1], 'small', true));
+}
+
+/* ------------------------------------------------------------ command input */
+function submitCommand() {
+  const inp = $('cmdInput');
+  const v = inp.value.trim();
+  if (!v) return;
+  sendCommand(v);
+  if (S.cmdHistory[S.cmdHistory.length - 1] !== v) S.cmdHistory.push(v);
+  if (S.cmdHistory.length > 40) S.cmdHistory.shift();
+  S.cmdIdx = -1; inp.value = '';
+}
+function historyStep(dir) {
+  const inp = $('cmdInput');
+  if (!S.cmdHistory.length) return;
+  if (S.cmdIdx === -1) S.cmdIdx = S.cmdHistory.length;
+  S.cmdIdx = clamp(S.cmdIdx + dir, 0, S.cmdHistory.length);
+  inp.value = S.cmdIdx >= S.cmdHistory.length ? '' : S.cmdHistory[S.cmdIdx];
+}
+
+/* ------------------------------------------------------------ diagnostics */
+function renderDiagnostics(results) {
+  const tb = $('diagRows'); tb.textContent = '';
+  let pass = 0, warn = 0, fail = 0, info = 0;
+  for (const r of results) {
+    if (r.result === 'PASS') pass++; else if (r.result === 'WARN') warn++; else if (r.result === 'FAIL') fail++; else info++;
+    const tr = document.createElement('tr');
+    tr.className = 'res-' + r.result;
+    const td1 = document.createElement('td'); td1.textContent = r.check;
+    const td2 = document.createElement('td');
+    const wrap = document.createElement('span'); wrap.className = 'res-tag r-' + r.result;
+    const icon = document.createElement('span'); icon.className = 'res-icon';
+    icon.textContent = r.result === 'PASS' ? '\u2713' : (r.result === 'FAIL' ? '\u2715' : (r.result === 'WARN' ? '!' : 'i'));
+    const word = document.createElement('span'); word.textContent = r.result;
+    wrap.appendChild(icon); wrap.appendChild(word); td2.appendChild(wrap);
+    const td3 = document.createElement('td'); td3.textContent = r.details;
+    tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+    tb.appendChild(tr);
+  }
+  setText('diagCounts', pass + ' pass \u00b7 ' + warn + ' warn \u00b7 ' + fail + ' fail' + (info ? ' \u00b7 ' + info + ' info' : ''));
+  $('diagCounts').className = 'diag-counts ' + (fail ? 'has-fail' : (warn ? 'has-warn' : 'all-pass'));
+}
+
+async function runDiagnostics() {
+  if (S.kind !== 'usb') {
+    renderDiagnostics([{ check: 'Connection', result: 'FAIL', details: S.kind === 'demo' ? 'Demo Mode has no hardware - click Stop Demo and Connect USB first' : 'Connect the flight computer over USB first' }]);
+    toast('Connect over USB to run diagnostics', 'warn');
+    return;
+  }
+  if (S.busy) return;
+  setBusy(true);
+  $('diagRows').textContent = ''; setText('diagCounts', 'running...'); $('diagCounts').className = 'diag-counts';
+  $('rawBox').textContent = ''; S.captureRaw = true;
+  const mark = S.rawLines.length;
+  await sendCommand('status', true); await sleep(550);
+  await sendCommand('scan', true); await sleep(700);
+  await sendCommand('sensors', true); await sleep(550);
+  await sendCommand('onboard', true); await sleep(800);
+  await sendCommand('enc', true); await sleep(350);
+  S.captureRaw = false;
+  const txt = S.rawLines.slice(mark).join('\n');
+  const results = evaluateDiagnostics(txt, S.gps);
+  renderDiagnostics(results);
+  const fails = results.filter(r => r.result === 'FAIL').length;
+  log('Diagnostics finished: ' + results.length + ' checks, ' + fails + ' failed', fails ? 'log-warn' : 'log-good');
+  toast(fails ? ('Diagnostics done: ' + fails + ' failed') : 'Diagnostics done', fails ? 'warn' : 'good');
+  setBusy(false);
+}
+
+/* ------------------------------------------------------------ encoder accuracy test */
+function readEncoderInputs() {
+  const pwm = clamp(parseInt($('encPwm').value, 10) || 0, 0, 255);
+  const dur = clamp(parseInt($('encDur').value, 10) || 800, 100, 5000);
+  const trials = clamp(parseInt($('encTrials').value, 10) || 3, 1, 10);
+  let cpr = parseFloat($('encCpr').value); if (!(cpr > 0)) cpr = 528;
+  return { pwm, dur, trials, cpr, reverse: $('encRev').checked };
+}
+function encNote(r) { return r.counts === null ? 'no reply' : (!r.ok ? 'no pulses' : (r.dir === 'fwd' ? 'reference' : 'reverse')); }
+
+function renderEncoderRows(rows, summary) {
+  const tb = $('encRows'); tb.textContent = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const dev = encoderRowDeviation(r, summary);
+    const cells = [
+      (r.dir === 'fwd' ? 'FWD' : 'REV') + ' #' + r.trial,
+      r.counts === null ? '\u2014' : String(r.counts),
+      r.counts === null ? '\u2014' : (r.counts / summary.cpr).toFixed(3),
+      r.counts === null ? '\u2014' : Math.abs(r.rpm).toFixed(1),
+      dev === null ? '\u2014' : ((dev >= 0 ? '+' : '') + dev.toFixed(1) + ' %'),
+      encNote(r)
+    ];
+    cells.forEach((c, i) => {
+      const td = document.createElement('td'); td.textContent = c;
+      if (i === 0) td.className = 'strong';
+      if (r.counts === null || !r.ok) td.classList.add('cell-warn');
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+}
+
+function encoderSummaryText(summary) {
+  let text = 'Mean |counts| ' + summary.mean.toFixed(1) + '  \u00b7  stdev ' + summary.sd.toFixed(1) + '  \u00b7  range spread ' + summary.spread.toFixed(1) + '%\n';
+  text += 'Mean revolutions ' + summary.meanRevs.toFixed(3) + ' @ ' + summary.cpr + ' counts/rev  \u00b7  mean speed ' + summary.meanRpm.toFixed(1) + ' rpm';
+  if (summary.ratio !== null) text += '  \u00b7  forward/reverse ratio ' + summary.ratio.toFixed(3);
+  text += '\n' + summary.verdict + ' \u2014 ' + summary.message;
+  return text;
+}
+function applyEncoderResult(rows, summary, inp, silent) {
+  renderEncoderRows(rows, summary);
+  $('encSummary').textContent = encoderSummaryText(summary);
+  $('encSummary').className = 'summary ' + (summary.verdict === 'PASS' ? 'pass' : (summary.verdict === 'WARN' ? 'warn' : 'fail'));
+  S.encCsv = buildEncoderCsv(rows, summary, inp); S.encMeta = inp;
+  $('btnEncCsv').disabled = false;
+  if (!silent) {
+    log('Encoder test: ' + summary.verdict + ' \u2014 ' + summary.message, summary.verdict === 'PASS' ? 'log-good' : (summary.verdict === 'WARN' ? 'log-warn' : 'log-bad'));
+    toast('Encoder test: ' + summary.verdict, summary.verdict === 'PASS' ? 'good' : (summary.verdict === 'WARN' ? 'warn' : 'bad'));
+  }
+}
+
+/* preview data for the Test Bench (#bench-demo) - never queries hardware */
+function runBenchPreview() {
+  const sample = [
+    '--- STATUS ---',
+    'STATE IDLE (LIVE)  accel 0.00g  alt 0.0m  peak 0.0m  cnt 0  t_in_state 4906 ms',
+    'PMU OK id=0x4A VBAT 3.987V VBUS 5.091V VSYS 5.093V SOC 78/78% batt=1 vbus=1 T 24.5C',
+    'OLED OK @0x3C  BME OK @0x77  IMU(QMI8658 SPI cs34) OK whoami=0x05  MPU no',
+    'LORA OK  init=0  tx=42  txerr=0  rx=3  rssi_last=-72.0 snr=9.0',
+    'MOTOR STOP pwm=160 auto=0  EN=38 PH=39 SLP=21',
+    'ENC count=132 rpm=45.00 dir=1 cpr=528.0 ok=1 pins=A:2,B:3',
+    'I2C scan (peripheral bus 17/18):', '  0x1C QMC6310 MAG', '  0x3C OLED', '  0x77 BME/BMP',
+    'I2C scan (PMU bus 42/41):', '  0x34 AXP2101', '  0x51 PCF8563 RTC',
+    'IMU QMI8658 (SPI cs34): OK WHO_AM_I=0x05',
+    'IMU OK accelZ 0.012 g (bias x0.000 y0.000 z0.000)',
+    'IMU raw: x 0.010 y -0.020 z 1.012 g',
+    'BARO OK P 1013.10 hPa T 21.50 C alt 1.26 m (pad 1013.25 hPa)',
+    '[ENC] count=132 rpm=45.00 dir=1 cpr=528.0 ok=1 pins=A:2,B:3'
+  ].join('\n');
+  const g = newGpsState(); parseGpsSentence('$GNGGA,120000,4807.038,N,01131.000,E,1,09,0.9,430.0,M,46.9,M,,*47', g);
+  renderDiagnostics(evaluateDiagnostics(sample, g));
+  $('rawBox').textContent = sample;
+  const inp = readEncoderInputs();
+  const f = [528, 531, 526], r = [-524, -527, -523]; const rows = [];
+  f.forEach((c, i) => rows.push({ dir: 'fwd', trial: i + 1, counts: c, rpm: c / 4.4, ok: true }));
+  r.forEach((c, i) => rows.push({ dir: 'rev', trial: i + 1, counts: c, rpm: c / 4.4, ok: true }));
+  const summary = summarizeEncoder(rows, inp.cpr);
+  applyEncoderResult(rows, summary, inp, true);
+  S.encPreview = true;
+  $('testNote').textContent = 'Preview data only (#bench-demo): the diagnostics table and encoder results above are synthetic examples, not readings from the board. Click Connect USB and use the real buttons to test hardware.';
+  log('Test Bench preview loaded - synthetic example data, no hardware was queried.', 'log-warn');
+}
+
+async function runEncoderTest() {
+  if (S.kind !== 'usb') { toast('Connect over USB to run the encoder test', 'warn'); return; }
+  if (S.busy) return;
+  const inp = readEncoderInputs();
+  setBusy(true);
+  const dirs = inp.reverse ? ['fwd', 'rev'] : ['fwd'];
+  const total = inp.trials * dirs.length;
+  const tbody = $('encRows'); tbody.textContent = '';
+  $('encSummary').className = 'summary'; $('encSummary').textContent = 'Starting encoder accuracy test: ' + total + ' trials at PWM ' + inp.pwm + ', ' + inp.dur + ' ms each...';
+  $('btnEncTest').disabled = true;
+  $('encProgress').classList.add('show'); $('encProgressFill').style.width = '0%'; setText('encProgressText', 'Preparing...');
+  await sendCommand('m pwm ' + inp.pwm, true); await sleep(150);
+  await sendCommand('enc cpr ' + inp.cpr, true); await sleep(150);
+  const rows = []; let done = 0;
+  for (const d of dirs) {
+    for (let tr = 1; tr <= inp.trials; tr++) {
+      setText('encProgressText', ((d === 'fwd' ? 'Forward' : 'Reverse') + ' trial ' + tr + ' / ' + inp.trials + '  (motor running ' + inp.dur + ' ms)'));
+      await sendCommand('enc reset', true); await sleep(200);
+      await sendCommand('m ' + d + ' ' + inp.dur, true); await sleep(inp.dur + 700);
+      const mark = S.rawLines.length;
+      await sendCommand('enc', true); await sleep(350);
+      const rep = parseEncoderReply(S.rawLines.slice(mark).join('\n'));
+      if (rep) rows.push({ dir: d, trial: tr, counts: rep.counts, rpm: rep.rpm, ok: rep.ok });
+      else rows.push({ dir: d, trial: tr, counts: null, rpm: 0, ok: false });
+      done++;
+      $('encProgressFill').style.width = Math.round(done / total * 100) + '%';
+      await sleep(100);
+    }
+  }
+  const summary = summarizeEncoder(rows, inp.cpr);
+  applyEncoderResult(rows, summary, inp, false);
+  $('encProgress').classList.remove('show');
+  setBusy(false);
+}
+function exportEncCsv() {
+  if (!S.encCsv) { toast('Run the encoder accuracy test first', 'warn'); return; }
+  download('encoder_test_' + stamp() + '.csv', S.encCsv);
+  log('Encoder test CSV downloaded', 'log-good'); toast('Encoder CSV downloaded', 'good');
+}
+
+/* ------------------------------------------------------------ init */
+function init() {
+  buildQuickButtons();
+  document.querySelectorAll('.nav-tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+  $('btnConnect').addEventListener('click', requestAndConnect);
+  $('btnDemo').addEventListener('click', startDemo);
+  $('cmdSend').addEventListener('click', submitCommand);
+  $('cmdInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); submitCommand(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); historyStep(-1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); historyStep(1); }
+  });
+  $('btnCsv').addEventListener('click', downloadCsv);
+  $('btnClearLog').addEventListener('click', () => { $('logBox').textContent = ''; });
+  $('btnClearChart').addEventListener('click', () => { S.altSeries = []; requestChart(); toast('Chart cleared (new samples continue)', 'info'); });
+  document.querySelectorAll('#chartWindow button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#chartWindow button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); S.chartWindow = parseInt(b.dataset.window, 10) || 0; requestChart();
+  }));
+  $('btnDiagAll').addEventListener('click', runDiagnostics);
+  $('btnDiagStatus').addEventListener('click', () => sendCommand('status'));
+  $('btnDiagScan').addEventListener('click', () => sendCommand('scan'));
+  $('btnDiagSensors').addEventListener('click', () => sendCommand('sensors'));
+  $('btnDiagPmu').addEventListener('click', () => sendCommand('onboard'));
+  $('btnRawCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('rawBox').textContent); toast('Raw output copied', 'good'); } catch (e) { toast('Clipboard not available', 'warn'); }
+  });
+  $('btnRawClear').addEventListener('click', () => { $('rawBox').textContent = ''; });
+  $('btnEncTest').addEventListener('click', runEncoderTest);
+  $('btnEncCsv').addEventListener('click', exportEncCsv);
+  $('btnMFwd').addEventListener('click', () => sendCommand('m fwd ' + readEncoderInputs().dur));
+  $('btnMRev').addEventListener('click', () => sendCommand('m rev ' + readEncoderInputs().dur));
+  $('btnMStop').addEventListener('click', () => sendCommand('m stop'));
+  $('btnEncReset').addEventListener('click', () => sendCommand('enc reset'));
+  const startEncScan = (cmd) => {
+    if (S.kind !== 'usb') { toast('Connect over USB to scan GPIOs', 'warn'); return; }
+    S.encScan = []; setText('encScanResult', 'Scanning every GPIO - watch the motor / spin the shaft by hand now...');
+    sendCommand(cmd);
+  };
+  $('btnEncScan').addEventListener('click', () => startEncScan('encscan 4000 170'));
+  $('btnEncScanManual').addEventListener('click', () => startEncScan('encscan 10000 0'));
+  $('btnApplyFake').addEventListener('click', async () => {
+    const g = clamp(parseFloat($('fakeG').value) || 0, -50, 50), a = clamp(parseFloat($('fakeAlt').value) || 0, -1000, 100000);
+    $('fakeG').value = g; $('fakeAlt').value = a;
+    await sendCommand('setfake ' + g + ' ' + a);
+    $('testNote').textContent = 'Bypass sample set to ' + g + ' g / ' + a + ' m. While bypass is ON, live FSM states (ARMED..DESCENT) use this sample instead of the real sensors; IDLE and LANDED are never fed.';
+  });
+  $('btnBypassToggle').addEventListener('click', async () => {
+    const on = !$('bypassOn').checked;
+    $('bypassOn').checked = on;
+    const ok = await sendCommand('bypass ' + (on ? 'on' : 'off'));
+    $('testNote').textContent = ok ? ('Bypass ' + (on ? 'ON' : 'OFF') + ' (live states only).') : '';
+  });
+  if (!webSerialAvailable()) {
+    log('This browser has no Web Serial API. Use Microsoft Edge or Google Chrome for USB; Demo Mode works here.', 'log-warn');
+  }
+  setText('footerInfo', webSerialAvailable() ? 'Web Serial ready \u00b7 Edge / Chrome' : 'Web Serial unavailable in this browser');
+  setConnUI();
+  renderGps();
+  // staleness watchdog (telemetry expected every 500 ms)
+  setInterval(() => {
+    const has = S.lastTelemAt > 0 && S.lastTelem !== null;
+    const age = has ? (performance.now() - S.lastTelemAt) / 1000 : 0;
+    const stale = has && ((S.kind === 'usb' && age > 3) || (S.kind === 'demo' && age > 2));
+    const note = $('staleNote');
+    if (stale) { note.textContent = 'No telemetry for ' + age.toFixed(0) + ' s \u2014 is the flight computer running / telemetry on?'; note.classList.add('show'); }
+    else note.classList.remove('show');
+    if ($('tab-flight').classList.contains('active') && S.kind === 'demo') requestChart();
+  }, 500);
+  if (global.location && global.location.hash === '#demo') { setTimeout(startDemo, 150); }
+  else if (global.location && global.location.hash === '#bench') { switchTab('bench'); }
+  else if (global.location && global.location.hash === '#bench-demo') { switchTab('bench'); setTimeout(runBenchPreview, 150); }
+  requestChart();
+  document.documentElement.classList.add('ready');
+  // small hook for automated tests
+  global.__GS_APP__ = { S, processLine, handleLine: processLine, renderTelemetry, drawChart, evaluateDiagnostics, computeChartScale, parseFcFields, summarizeEncoder, buildEncoderCsv };
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+</body>
+</html>

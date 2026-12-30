@@ -1,0 +1,1175 @@
+/* =====================================================================
+ * T-Beam Supreme Flight Computer - Ground Station (web edition)
+ * Single-file website source. Pure logic lives above the DOM guard so the
+ * same file can be unit-tested in Node (module.exports at the bottom).
+ * ===================================================================== */
+(function (global) {
+'use strict';
+
+/* =====================================================================
+ * 1. PURE LOGIC (no DOM access)
+ * ===================================================================== */
+const STATES = ['IDLE', 'ARMED', 'BURN', 'COAST', 'DESCENT', 'LANDED'];
+const STATE_CLASS = { IDLE: 'idle', ARMED: 'armed', BURN: 'burn', COAST: 'coast', DESCENT: 'descent', LANDED: 'landed' };
+const MAX_LOG_ROWS = 700;
+const MAX_RAW_LINES = 1500;
+const MAX_SERIES = 6000;
+const MAX_CSV_ROWS = 30000;
+const CSV_HEADER = 'pc_time_utc,state,source,accel_g,alt_m,peak_m,vbat_v,vbus_v,vsys_v,soc_pct,fc_uptime_ms,imu,bme,lora,tx,txerr,rx,rssi,snr,state_ms,debounce,enc_count,enc_rpm,motor_on,via';
+
+function toNum(v, fallback) {
+  if (fallback === undefined) fallback = 0;
+  if (v === '' || v === null || v === undefined) return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+}
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0; }
+function stdev(arr) {
+  if (arr.length < 2) return 0;
+  const m = avg(arr);
+  return Math.sqrt(arr.reduce((a, b) => a + (b - m) * (b - m), 0) / (arr.length - 1));
+}
+function hex4(n) { return '0x' + Number(n).toString(16).padStart(4, '0'); }
+function pad2(n) { return String(n).padStart(2, '0'); }
+function stamp(d) {
+  d = d || new Date();
+  return '' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '_' + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds());
+}
+function clockTime(d) {
+  d = d || new Date();
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()) + '.' + String(d.getMilliseconds()).padStart(3, '0');
+}
+
+/* ---------- chart scaling (works for 10 m .. 100 km, any window) --- */
+function niceStep(span, targetTicks) {
+  if (!(span > 0)) return 1;
+  const raw = span / Math.max(1, targetTicks);
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const frac = raw / pow;
+  let nice;
+  if (frac <= 1) nice = 1; else if (frac <= 2) nice = 2; else if (frac <= 2.5) nice = 2.5; else if (frac <= 5) nice = 5; else nice = 10;
+  const step = nice * pow;
+  // avoid floating point noise like 0.30000000000000004
+  return Number(step.toPrecision(6));
+}
+function computeChartScale(series, windowSec, nowT) {
+  const n = series ? series.length : 0;
+  const lastT = n ? series[n - 1].t : 0;
+  let t1, t0;
+  if (windowSec && windowSec > 0) {
+    t1 = n ? lastT : windowSec;
+    t0 = Math.max(0, t1 - windowSec);
+    if (t1 - t0 < Math.min(windowSec, 5)) t1 = t0 + Math.min(windowSec, 5);
+  } else {
+    t0 = n ? series[0].t : 0;
+    t1 = n ? lastT : 5;
+    if (t1 - t0 < 5) t1 = t0 + 5;
+  }
+  let maxAlt = 0;
+  if (series) for (const p of series) { if (p.t >= t0 && p.alt > maxAlt) maxAlt = p.alt; }
+  if (nowT && nowT > t1) t1 = nowT;
+  const spanY = Math.max(maxAlt * 1.15, 10);
+  const stepY = niceStep(spanY, 5);
+  const yMax = Math.max(10, Math.ceil(spanY / stepY) * stepY);
+  const stepX = niceStep(t1 - t0, 6);
+  return { t0, t1, yMax, stepY, stepX, maxAlt };
+}
+
+/* ---------- telemetry parsing -------------------------------------- */
+function parseFcFields(f, via, rssi, snr, prev) {
+  if (!Array.isArray(f) || f.length < 10) return null;
+  const head = String(f[0] == null ? '' : f[0]).trim().toUpperCase();
+  if (head !== '$FC' && head !== 'FC') return null;
+  const state = String(f[1] == null ? '' : f[1]).trim().toUpperCase();
+  if (STATES.indexOf(state) < 0) return null;
+  const src = String(f[2] == null ? '' : f[2]).trim().toUpperCase() === 'SIM' ? 'SIM' : 'LIVE';
+  // Core numeric fields must be real numbers - reject corrupt/truncated lines.
+  const finite = (v) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v));
+  if (!finite(f[3]) || !finite(f[4]) || !finite(f[5])) return null;
+  if (f.length >= 20 && !finite(f[10])) return null;
+  if (f.length < 20 && !finite(f[9])) return null;
+  let t;
+  if (f.length >= 24) {
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: toNum(f[8]),
+      soc: Math.round(toNum(f[9], -1)), uptime: toNum(f[10]), imu: toNum(f[11]) ? 1 : 0, bme: toNum(f[12]) ? 1 : 0, lora: toNum(f[13]) ? 1 : 0,
+      tx: Math.max(0, Math.round(toNum(f[14]))), txerr: Math.max(0, Math.round(toNum(f[15]))), rx: Math.max(0, Math.round(toNum(f[16]))),
+      rssi: via === 'LoRa' ? rssi : toNum(f[17]), snr: via === 'LoRa' ? snr : toNum(f[18]),
+      stateMs: Math.max(0, toNum(f[19])), debounce: Math.max(1, Math.round(toNum(f[20], 5))),
+      encCount: Math.round(toNum(f[21])), encRpm: toNum(f[22]), motor: toNum(f[23]) ? 1 : 0,
+      via, vspd: null, compact: false, reboot: false
+    };
+  } else if (f.length >= 20) {
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: toNum(f[8]),
+      soc: Math.round(toNum(f[9], -1)), uptime: toNum(f[10]), imu: toNum(f[11]) ? 1 : 0, bme: toNum(f[12]) ? 1 : 0, lora: toNum(f[13]) ? 1 : 0,
+      tx: Math.max(0, Math.round(toNum(f[14]))), txerr: Math.max(0, Math.round(toNum(f[15]))), rx: Math.max(0, Math.round(toNum(f[16]))),
+      rssi: via === 'LoRa' ? rssi : toNum(f[17]), snr: via === 'LoRa' ? snr : toNum(f[18]),
+      stateMs: Math.max(0, toNum(f[19])), debounce: Math.max(1, Math.round(toNum(f[20], 5))),
+      encCount: 0, encRpm: 0, motor: 0, via, vspd: null, compact: false, reboot: false
+    };
+  } else {
+    // compact LoRa air payload: FC,state,src,accel,alt,peak,vbat,vbus,soc,uptime_s
+    t = {
+      state, src, accel: toNum(f[3]), alt: toNum(f[4]), peak: toNum(f[5]), vbat: toNum(f[6]), vbus: toNum(f[7]), vsys: 0,
+      soc: Math.round(toNum(f[8], -1)), uptime: toNum(f[9]) * 1000, imu: 0, bme: 0, lora: 1,
+      tx: 0, txerr: 0, rx: 0, rssi: via === 'LoRa' ? rssi : 0, snr: via === 'LoRa' ? snr : 0, stateMs: 0, debounce: 5,
+      encCount: 0, encRpm: 0, motor: 0, via, vspd: null, compact: true, reboot: false
+    };
+    if (prev) { t.imu = prev.imu; t.bme = prev.bme; t.tx = prev.tx; t.txerr = prev.txerr; t.rx = prev.rx; t.vsys = prev.vsys; }
+  }
+  // sanity bounds (reject corrupt/nonsense packets)
+  if (!(t.alt > -1000 && t.alt < 200000)) return null;
+  if (!(Math.abs(t.accel) < 200)) return null;
+  if (!(t.peak > -1000 && t.peak < 200000)) return null;
+  if (t.uptime < 0) return null;
+  if (t.debounce > 50) t.debounce = 50;
+  if (t.soc < -1 || t.soc > 100) t.soc = -1;
+  if (prev) {
+    const dt = (t.uptime - prev.uptime) / 1000;
+    if (t.uptime < prev.uptime - 500) t.reboot = true;
+    else if (prev.state === t.state && dt >= 0.05 && dt <= 5) {
+      const v = (t.alt - prev.alt) / dt;
+      if (Math.abs(v) < 1000) t.vspd = v;
+    }
+  }
+  return t;
+}
+
+function telemetryCsvRow(t, nowIso) {
+  return [
+    nowIso || new Date().toISOString(), t.state, t.src, t.accel.toFixed(2), t.alt.toFixed(2), t.peak.toFixed(2), t.vbat.toFixed(3),
+    t.vbus.toFixed(3), t.vsys.toFixed(3), t.soc, Math.round(t.uptime), t.imu, t.bme, t.lora, t.tx, t.txerr, t.rx, t.rssi.toFixed(1),
+    t.snr.toFixed(1), Math.round(t.stateMs), t.debounce, t.encCount, t.encRpm.toFixed(2), t.motor, t.via
+  ].join(',');
+}
+
+/* ---------- LoRa RX line parsing ----------------------------------- */
+function parseLoraRxLine(line) {
+  const m = /^\[LORA RX\] #(\d+) RSSI ([-\d.]+) dBm SNR ([-\d.]+) dB len (\d+): ([\s\S]*)$/.exec(line);
+  if (!m) return null;
+  return { count: parseInt(m[1], 10), rssi: parseFloat(m[2]), snr: parseFloat(m[3]), len: parseInt(m[4], 10), payload: m[5] };
+}
+
+/* ---------- GPS (NMEA) parsing ------------------------------------- */
+function newGpsState() { return { seen: false, fix: false, quality: 0, sats: 0, satsView: 0, alt: null, text: 'GPS: -', lat: null, lon: null }; }
+function nmeaCoord(val, hemi) {
+  if (!val) return null;
+  const dot = val.indexOf('.');
+  if (dot < 3) return null;
+  const deg = parseInt(val.slice(0, dot - 2), 10), min = parseFloat(val.slice(dot - 2));
+  if (!Number.isFinite(deg) || !Number.isFinite(min)) return null;
+  let d = deg + min / 60;
+  if (hemi === 'S' || hemi === 'W') d = -d;
+  return d;
+}
+function gpsRefreshText(g) {
+  if (!g.seen) { g.text = 'GPS: -'; return g; }
+  if (g.fix) {
+    let s = 'GPS: FIX (' + g.quality + ') \u00b7 ' + g.sats + ' sats';
+    if (g.alt !== null) s += ' \u00b7 ' + g.alt + ' m';
+    g.text = s;
+  } else {
+    g.text = 'GPS: no fix \u00b7 ' + g.sats + ' in use' + (g.satsView ? ' \u00b7 ' + g.satsView + ' in view' : '');
+  }
+  return g;
+}
+function parseGpsSentence(sentence, g) {
+  const n = String(sentence || '').trim();
+  if (n.indexOf('$') !== 0) return g;
+  g.seen = true;
+  if (/^\$..GGA,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 10) {
+      g.quality = parseInt(f[6], 10) || 0;
+      g.fix = g.quality > 0;
+      g.sats = parseInt(f[7], 10) || 0;
+      const alt = parseFloat(f[9]);
+      g.alt = Number.isFinite(alt) ? alt : null;
+      const lat = nmeaCoord(f[2], f[3]), lon = nmeaCoord(f[4], f[5]);
+      if (lat !== null && lon !== null) { g.lat = lat; g.lon = lon; }
+    }
+  } else if (/^\$..RMC,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 7) {
+      if (f[2] === 'A') {
+        const lat = nmeaCoord(f[3], f[4]), lon = nmeaCoord(f[5], f[6]);
+        if (lat !== null && lon !== null) { g.lat = lat; g.lon = lon; }
+      }
+    }
+  } else if (/^\$..GSV,/.test(n)) {
+    const f = n.split(',');
+    if (f.length >= 4) { const tot = parseInt(f[3], 10); if (Number.isFinite(tot)) g.satsView = tot; }
+  }
+  return gpsRefreshText(g);
+}
+
+/* ---------- diagnostics evaluation -------------------------------- */
+function evaluateDiagnostics(txt, gpsState) {
+  const out = [];
+  const g = gpsState || newGpsState();
+  const add = (check, result, details) => out.push({ check, result, details });
+
+  // PMU
+  const mp = /PMU OK id=0x([0-9A-Fa-f]{2}) VBAT ([\d.]+)V(\(no batt\))? VBUS ([\d.]+)V(\(no vbus\))? VSYS ([\d.]+)V SOC (\S+) batt=(\d) vbus=(\d) T (\S+)/.exec(txt);
+  if (mp) {
+    const hasBatt = mp[8] === '1';
+    let d = 'id 0x' + mp[1].toUpperCase() + ' \u00b7 VBUS ' + mp[4] + ' V \u00b7 VSYS ' + mp[6] + ' V';
+    d += hasBatt ? (' \u00b7 battery ' + mp[2] + ' V, SOC ' + mp[7].replace(/^.*\//, '')) : ' \u00b7 battery not connected (USB power)';
+    d += ' \u00b7 TS temp ' + mp[10];
+    add('AXP2101 PMU', 'PASS', d);
+  } else if (/PMU OK id=0x4A/.test(txt)) add('AXP2101 PMU', 'PASS', 'responded with chip id 0x4A on I2C GPIO42/41');
+  else add('AXP2101 PMU', 'FAIL', 'no AXP2101 (id 0x4A) on I2C GPIO42/41');
+
+  // I2C device scan
+  const sc = /I2C scan \(peripheral bus 17\/18\):([\s\S]*?)I2C scan \(PMU bus 42\/41\):([\s\S]*?)(?=IMU |LoRa init|$)/.exec(txt);
+  if (sc) {
+    const devs = [];
+    const re = /0x([0-9A-Fa-f]{2})\s+([^\r\n]+)/g; let m;
+    while ((m = re.exec(sc[1] + '\n' + sc[2]))) devs.push('0x' + m[1].toUpperCase() + ' ' + m[2].trim());
+    add('I2C device scan', devs.length ? 'PASS' : 'FAIL', devs.length ? devs.join(' \u00b7 ') : 'no I2C devices answered');
+  } else add('I2C device scan', 'INFO', 'scan output not captured');
+
+  // OLED
+  const mo = /OLED OK @(0x[0-9A-Fa-f]+)/.exec(txt);
+  if (mo) add('SH1106 OLED', 'PASS', 'I2C ' + mo[1] + ' \u00b7 128x64 \u00b7 refreshed every 500 ms'); else add('SH1106 OLED', 'FAIL', 'not found at 0x3C / 0x3D');
+
+  // BME280
+  const mb = /BARO OK P ([-\d.]+) hPa T ([-\d.]+) C alt ([-\d.]+) m/.exec(txt);
+  if (mb) add('BME280 barometer', 'PASS', 'P ' + mb[1] + ' hPa \u00b7 T ' + mb[2] + ' C \u00b7 altitude ' + mb[3] + ' m');
+  else if (/BME OK @0x[0-9A-Fa-f]+/.test(txt)) add('BME280 barometer', 'PASS', 'detected on I2C 17/18 (no live pressure reading captured)');
+  else add('BME280 barometer', 'FAIL', 'no BME280/BMP280 at 0x76/0x77 on I2C 17/18');
+
+  // IMU
+  const mi = /IMU OK accelZ ([+\-\d.]+) g/.exec(txt);
+  if (mi) {
+    let d = 'vertical accel ' + mi[1] + ' g (gravity removed)';
+    const mr = /IMU raw: x ([+\-\d.]+) y ([+\-\d.]+) z ([+\-\d.]+) g/.exec(txt);
+    if (mr) d += ' \u00b7 raw x/y/z ' + mr[1] + ' / ' + mr[2] + ' / ' + mr[3] + ' g';
+    add('QMI8658 IMU (SPI)', 'PASS', d);
+  } else {
+    const mw = /IMU\(QMI8658 SPI cs34\) (OK|MISSING) whoami=(0x[0-9A-Fa-f]+)/.exec(txt);
+    if (mw && mw[1] === 'OK') add('QMI8658 IMU (SPI)', 'PASS', 'detected on SPI CS=34 (no live sample captured)');
+    else {
+      const wh = mw ? mw[2] : '?';
+      let note = 'no valid accel data; WHO_AM_I=' + wh + '; SPI CS34 SCK36 MISO37 MOSI35';
+      if (wh.toUpperCase() === '0X3E') note = 'WHO_AM_I=0x3E - known faulty-QMI8658 signature on some T-Beam Supreme boards (LilyGO issue #327); IMU unusable - use sim or bypass';
+      add('QMI8658 IMU (SPI)', 'FAIL', note);
+    }
+  }
+
+  // LoRa
+  const ml = /LORA OK\s+init=(-?\d+)\s+tx=(\d+)\s+txerr=(\d+)\s+rx=(\d+)\s+rssi_last=([-\d.]+)\s+snr=([-\d.]+)/.exec(txt) || /LORA OK\s+init=(-?\d+)\s+tx=(\d+)\s+txerr=(\d+)\s+rx=(\d+)/.exec(txt);
+  if (ml) add('SX1262 LoRa', 'PASS', 'init ok \u00b7 TX ' + ml[2] + ' (errors ' + ml[3] + ') \u00b7 RX ' + ml[4] + ' \u00b7 915 MHz SF7 BW500 CR4/8 +20 dBm');
+  else {
+    const ms = /LoRa init state=(-?\d+)/.exec(txt);
+    add('SX1262 LoRa', 'FAIL', 'radio init failed' + (ms ? ' (state ' + ms[1] + ')' : ''));
+  }
+
+  // GNSS
+  if (g.fix) add('GNSS (GPIO 8/9)', 'PASS', g.text.replace(/^GPS: /, '') + (g.lat !== null ? ' \u00b7 ' + g.lat.toFixed(5) + ', ' + g.lon.toFixed(5) : ''));
+  else if (g.seen) add('GNSS (GPIO 8/9)', 'WARN', g.text.replace(/^GPS: /, '') + ' - NMEA streaming at 9600 baud; take it outdoors for a fix');
+  else add('GNSS (GPIO 8/9)', 'WARN', 'no NMEA sentences seen yet');
+
+  // Encoder
+  const me = /\[ENC\] count=(-?\d+) rpm=([-\d.]+) dir=(-?\d+) cpr=([\d.]+) ok=(\d)/.exec(txt);
+  if (me) {
+    if (me[5] === '1') add('Encoder (GPIO2 / GPIO48)', 'PASS', 'pulses seen \u00b7 count ' + me[1] + ' \u00b7 ' + me[4] + ' counts/rev');
+    else add('Encoder (GPIO2 / GPIO48)', 'WARN', 'no pulses yet - run the encoder accuracy test (or spin the motor by hand)');
+  } else add('Encoder (GPIO2 / GPIO48)', 'WARN', 'no encoder reply');
+
+  // Motor driver
+  add('Motor driver DRV8838', 'INFO', 'software cannot sense motion directly - use Motor Fwd/Rev + the encoder bench (EN=GPIO39, PH=GPIO38, nSLEEP held high on carrier; VIN = 5 V motor supply, VCC = 3V3, common GND)');
+  return out;
+}
+
+/* ---------- encoder accuracy test math ----------------------------- */
+function summarizeEncoder(rows, cpr) {
+  cpr = toNum(cpr, 0) > 0 ? toNum(cpr, 0) : 528;
+  const valid = rows.filter(r => r.counts !== null && r.counts !== undefined);
+  const fwd = valid.filter(r => r.dir === 'fwd');
+  const rev = valid.filter(r => r.dir === 'rev');
+  const ref = fwd.length ? fwd : rev;
+  const vals = ref.map(r => Math.abs(r.counts));
+  const mean = avg(vals), sd = stdev(vals);
+  const spread = vals.length > 1 && mean > 0 ? (Math.max.apply(null, vals) - Math.min.apply(null, vals)) / mean * 100 : 0;
+  const meanRpm = avg(ref.map(r => Math.abs(r.rpm)));
+  let ratio = null;
+  if (fwd.length && rev.length) {
+    const sf = fwd.reduce((a, r) => a + Math.abs(r.counts), 0), sr = rev.reduce((a, r) => a + Math.abs(r.counts), 0);
+    if (sf > 0) ratio = sr / sf;
+  }
+  const pulses = rows.filter(r => r.counts !== null && r.counts !== 0).length;
+  let verdict, message;
+  if (!pulses) {
+    verdict = 'FAIL';
+    message = 'No encoder pulses detected. Check wiring (A=GPIO2, B=GPIO48), 3.3 V-safe encoder outputs, common GND, and that the encoder is coupled to the motor shaft.';
+  } else if (spread > 15) {
+    verdict = 'WARN';
+    message = 'Counts vary between trials: range spread ' + spread.toFixed(1) + '% of mean (stdev ' + sd.toFixed(1) + ' counts). Try more trials, check encoder coupling and the motor supply.';
+  } else if (ratio !== null && Math.abs(ratio - 1) > 0.15) {
+    verdict = 'WARN';
+    message = 'Forward counts are repeatable (spread ' + spread.toFixed(1) + '%), but the reverse pass differs by ' + ((ratio - 1) * 100).toFixed(1) + '% (ratio ' + ratio.toFixed(3) + '). Check direction-dependent drag or encoder direction logic.';
+  } else {
+    verdict = 'PASS';
+    message = 'Encoder counts are repeatable: range spread ' + spread.toFixed(1) + '% of mean, stdev ' + sd.toFixed(1) + ' counts' + (ratio !== null ? ', forward/reverse ratio ' + ratio.toFixed(3) : '') + '.';
+  }
+  return { mean, sd, spread, meanRevs: mean / cpr, meanRpm, ratio, pulses, verdict, message, fwdCount: fwd.length, revCount: rev.length, refCount: ref.length, cpr };
+}
+function encoderRowDeviation(row, summary) {
+  if (!summary || row.counts === null || row.dir !== 'fwd' || !(summary.mean > 0)) return null;
+  return (Math.abs(row.counts) - summary.mean) / summary.mean * 100;
+}
+function buildEncoderCsv(rows, summary, meta) {
+  const lines = [];
+  lines.push('# T-Beam Supreme encoder accuracy test');
+  lines.push(['pwm', 'run_ms', 'trials', 'counts_per_rev', 'mean_counts', 'stdev_counts', 'spread_pct', 'mean_rpm', 'fwd_rev_ratio', 'verdict'].join(','));
+  lines.push([meta.pwm, meta.dur, meta.trials, summary.cpr, summary.mean.toFixed(2), summary.sd.toFixed(2), summary.spread.toFixed(2), summary.meanRpm.toFixed(2), summary.ratio === null ? '' : summary.ratio.toFixed(4), summary.verdict].join(','));
+  lines.push('');
+  lines.push(['dir', 'trial', 'counts', 'revolutions', 'mean_rpm', 'deviation_vs_mean_pct', 'pulses_seen', 'note'].join(','));
+  for (const r of rows) {
+    const dev = encoderRowDeviation(r, summary);
+    const note = r.counts === null ? 'no reply' : (!r.ok ? 'no pulses' : (r.dir === 'fwd' ? 'reference' : 'reverse'));
+    lines.push([r.dir, r.trial, r.counts === null ? '' : r.counts, (r.counts === null ? 0 : r.counts / summary.cpr).toFixed(3), Math.abs(r.rpm).toFixed(2), dev === null ? '' : dev.toFixed(2), r.ok ? 1 : 0, note].join(','));
+  }
+  lines.push('');
+  lines.push('# verdict: ' + summary.message);
+  return lines.join('\n') + '\n';
+}
+
+/* ---------- demo mission (physics mirror of the firmware sim) ------ */
+function createDemoMission() {
+  return { pad: 1.0, burn: 1.2, apogee: 140, t: 0, v: 0, alt: 0, peak: 0, accel: 0, landed: false, groundT: 0, uptime: 0, tx: 0, state: 'ARMED', stateSince: 0, lastTx: 0, done: false };
+}
+function resetDemoMission(D) {
+  D.t = 0; D.v = 0; D.alt = 0; D.peak = 0; D.accel = 0; D.landed = false; D.groundT = 0; D.state = 'ARMED'; D.stateSince = D.uptime; D.done = false;
+  return D;
+}
+function stepDemoMission(D, dt) {
+  const g0 = 9.80665, paraV = 8.0;
+  D.uptime += dt * 1000;
+  if (D.landed) { D.groundT += dt; if (D.groundT >= 3.5) resetDemoMission(D); }
+  const tm = D.t + dt / 2;                 // phase is decided at the step midpoint (no off-by-one at boundaries)
+  const vbo = (-g0 * D.burn + Math.sqrt(g0 * g0 * D.burn * D.burn + 8 * g0 * D.apogee)) / 2;
+  const aBurn = vbo / D.burn;
+  let accel = 0;
+  if (D.landed) {
+    accel = 0;
+  } else if (tm < D.pad) { accel = 0; D.v = 0; D.alt = 0; }
+  else if (tm < D.pad + D.burn) { accel = aBurn; }
+  else {
+    accel = -g0;
+    const altNext = D.alt + 0.5 * (D.v + (D.v + accel * dt)) * dt;
+    if (altNext < D.apogee * 0.9 && D.v + accel * dt < -paraV) accel = (-paraV - D.v) / dt;
+  }
+  if (!D.landed) {
+    let vNew = D.v + accel * dt, aNew = D.alt + 0.5 * (D.v + vNew) * dt;
+    if (tm > D.pad + D.burn && aNew <= 0 && vNew <= 0) { aNew = 0; vNew = 0; accel = 0; D.landed = true; D.groundT = 0; }
+    D.v = vNew; D.alt = aNew;
+  }
+  D.t += dt;
+  if (D.alt > D.peak) D.peak = D.alt;
+  let state;
+  if (D.landed) state = 'LANDED';
+  else if (tm < D.pad) state = 'ARMED';
+  else if (tm < D.pad + D.burn) state = 'BURN';
+  else if (D.v <= -paraV + 0.05) state = 'DESCENT';
+  else state = 'COAST';
+  if (state !== D.state) { D.state = state; D.stateSince = D.uptime; }
+  if (D.uptime - D.lastTx >= 500) { D.lastTx = D.uptime; D.tx++; }
+  const stateMs = Math.round(D.uptime - D.stateSince);
+  const upS = D.uptime / 1000;
+  return ['$FC', D.state, 'SIM', (accel / g0).toFixed(2), D.alt.toFixed(2), D.peak.toFixed(2), '0.000', '5.090', '5.090', '-1',
+    String(Math.round(D.uptime)), '0', '1', '1', String(D.tx), '0', '0', '0.0', '0.0', String(stateMs), '5', '0', '0.00', '0'];
+}
+
+/* ---------- command / regex helpers for tests ---------------------- */
+function parseEncoderReply(text) {
+  const m = /\[ENC\] count=(-?\d+) rpm=([-\d.]+) dir=(-?\d+) cpr=([\d.]+) ok=(\d)/.exec(text);
+  if (!m) return null;
+  return { counts: parseInt(m[1], 10), rpm: parseFloat(m[2]), dir: parseInt(m[3], 10), cpr: parseFloat(m[4]), ok: m[5] === '1' };
+}
+
+const PURE = {
+  STATES, STATE_CLASS, CSV_HEADER, niceStep, computeChartScale, parseFcFields, telemetryCsvRow, parseLoraRxLine,
+  newGpsState, parseGpsSentence, evaluateDiagnostics, summarizeEncoder, encoderRowDeviation, buildEncoderCsv,
+  createDemoMission, stepDemoMission, resetDemoMission, parseEncoderReply, toNum, clamp, avg, stdev, stamp, clockTime, hex4, pad2
+};
+if (typeof module !== 'undefined' && module.exports) module.exports = PURE;
+if (typeof document === 'undefined') return;
+
+/* =====================================================================
+ * 2. BROWSER APP (DOM)
+ * ===================================================================== */
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const S = {
+  port: null, reader: null, writer: null, kind: 'none', connecting: false,
+  buf: '', rawLines: [], captureRaw: false,
+  lastTelem: null, lastTelemAt: 0, altSeries: [], csvRows: [],
+  gps: newGpsState(), busy: false, encCsv: null, encMeta: null, encScan: [],
+  cmdHistory: [], cmdIdx: -1, chartWindow: 30, chartPending: false,
+  logCount: 0, demo: null, demoHeld: false
+};
+
+/* ------------------------------------------------------------ small UI helpers */
+function toast(msg, type) {
+  const host = $('toasts'); if (!host) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || 'info');
+  const dot = document.createElement('span'); dot.className = 'toast-dot';
+  const tx = document.createElement('span'); tx.textContent = msg;
+  el.appendChild(dot); el.appendChild(tx); host.appendChild(el);
+  setTimeout(() => el.classList.add('show'), 10);
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 4200);
+}
+function log(msg, cls) {
+  const box = $('logBox');
+  const row = document.createElement('div');
+  row.className = 'log-row ' + (cls || 'log-dim');
+  const t = document.createElement('span'); t.className = 'log-t'; t.textContent = clockTime();
+  const b = document.createElement('span'); b.className = 'log-m'; b.textContent = msg;
+  row.appendChild(t); row.appendChild(b);
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+  box.appendChild(row);
+  while (box.childNodes.length > MAX_LOG_ROWS) box.removeChild(box.firstChild);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function setText(id, text) { const el = $(id); if (el && el.textContent !== text) el.textContent = text; }
+function setPill(el, text, cls) { if (!el) return; el.textContent = text; el.className = 'pill ' + (cls || 'off'); }
+function setBusy(b) {
+  S.busy = b;
+  document.querySelectorAll('[data-lock]').forEach(el => { el.disabled = b; });
+  document.body.classList.toggle('busy', b);
+}
+
+/* ------------------------------------------------------------ tabs */
+function switchTab(name) {
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+  if (name === 'flight') requestChart();
+}
+
+/* ------------------------------------------------------------ serial */
+function webSerialAvailable() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
+
+function setConnUI() {
+  const btn = $('btnConnect');
+  if (S.kind === 'usb') {
+    btn.textContent = 'Disconnect'; btn.classList.remove('primary'); btn.classList.add('danger');
+    setPill($('connStatus'), 'USB connected', 'on');
+  } else if (S.kind === 'demo') {
+    btn.textContent = 'Connect USB'; btn.classList.remove('danger'); btn.classList.add('primary');
+    setPill($('connStatus'), 'Demo Mode (no hardware)', 'demo');
+  } else {
+    btn.textContent = 'Connect USB'; btn.classList.remove('danger'); btn.classList.add('primary');
+    setPill($('connStatus'), 'Not connected', 'off');
+  }
+  $('btnDemo').textContent = S.kind === 'demo' ? 'Stop Demo' : 'Demo Mode';
+  $('btnDemo').disabled = S.kind === 'usb';
+  document.body.classList.toggle('is-demo', S.kind === 'demo');
+}
+
+async function requestAndConnect() {
+  if (S.connecting) return;
+  if (S.kind === 'usb') { await disconnectUSB(); return; }
+  if (S.kind === 'demo') stopDemo();
+  if (!webSerialAvailable()) {
+    log('Web Serial is not available in this browser. Open index.html in Microsoft Edge or Google Chrome.', 'log-bad');
+    toast('Use Edge or Chrome for USB (Web Serial)', 'bad');
+    return;
+  }
+  S.connecting = true;
+  try {
+    const port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200, bufferSize: 4096 });
+    S.port = port; S.writer = port.writable.getWriter();
+    S.kind = 'usb'; S.buf = ''; S.lastTelemAt = 0;
+    setConnUI();
+    const info = port.getInfo ? port.getInfo() : {};
+    const name = info.usbVendorId ? ('USB ' + hex4(info.usbVendorId) + ':' + hex4(info.usbProductId)) : 'serial port';
+    log('Connected over USB (' + name + ') at 115200 baud', 'log-good');
+    toast('Connected: ' + name, 'good');
+    readLoop(port);
+    await sleep(250);
+    sendCommand('tele on', true);
+    await sleep(200);
+    sendCommand('status', true);
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') log('Port selection cancelled', 'log-warn');
+    else { log('Open failed: ' + (e && e.message ? e.message : e), 'log-bad'); toast('Could not open the serial port', 'bad'); }
+    S.connecting = false;
+    if (S.kind !== 'usb') { S.port = null; S.writer = null; S.kind = 'none'; setConnUI(); }
+  }
+}
+
+async function readLoop(port) {
+  const decoder = new TextDecoderStream();
+  const pipe = port.readable.pipeTo(decoder.writable).catch(() => {});
+  S.reader = decoder.readable.getReader();
+  try {
+    for (;;) {
+      const { value, done } = await S.reader.read();
+      if (done) break;
+      if (value) onData(value);
+    }
+  } catch (e) { /* port closed or unplugged */ }
+  finally {
+    try { S.reader.releaseLock(); } catch (e) {}
+    S.reader = null;
+    try { await pipe; } catch (e) {}
+    if (S.kind === 'usb') { await cleanupAfterClose(); log('USB connection lost', 'log-warn'); toast('USB connection lost', 'warn'); }
+  }
+}
+
+async function cleanupAfterClose() {
+  try { if (S.writer) S.writer.releaseLock(); } catch (e) {}
+  try { if (S.port) await S.port.close(); } catch (e) {}
+  S.writer = null; S.port = null; S.connecting = false;
+  S.kind = 'none'; S.buf = '';
+  setConnUI();
+  setBusy(false);
+}
+
+async function disconnectUSB() {
+  try { if (S.reader) await S.reader.cancel(); } catch (e) {}
+  await sleep(100);
+  if (S.kind === 'usb') await cleanupAfterClose();
+  log('Disconnected', 'log-warn');
+}
+
+async function sendCommand(cmd, silent) {
+  if (S.kind !== 'usb' || !S.writer) {
+    if (!silent) {
+      if (S.kind === 'demo') log('> ' + cmd + '   (Demo Mode - no hardware)', 'log-cmd');
+      else { log("Not connected - '" + cmd + "' was not sent. Click Connect USB first.", 'log-warn'); toast('Not connected', 'warn'); }
+    }
+    return false;
+  }
+  try {
+    await S.writer.write(new TextEncoder().encode(cmd + '\n'));
+    log('> ' + cmd, 'log-cmd');
+    return true;
+  } catch (e) {
+    log('send failed: ' + e.message, 'log-bad'); toast('Send failed', 'bad');
+    return false;
+  }
+}
+
+function onData(txt) {
+  S.buf += txt;
+  let idx;
+  while ((idx = S.buf.indexOf('\n')) >= 0) {
+    const line = S.buf.slice(0, idx).replace(/\r$/, '');
+    S.buf = S.buf.slice(idx + 1);
+    processLine(line);
+  }
+  if (S.buf.length > 8192) S.buf = '';
+}
+
+/* ------------------------------------------------------------ line handling */
+function addRaw(line) {
+  S.rawLines.push(line);
+  if (S.rawLines.length > MAX_RAW_LINES) S.rawLines.splice(0, 600);
+  if (S.captureRaw) {
+    const box = $('rawBox');
+    box.textContent += line + '\n';
+    if (box.textContent.length > 60000) box.textContent = box.textContent.slice(-40000);
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function processLine(raw) {
+  const line = String(raw).trim();
+  if (!line) return;
+  if (line.indexOf('[GPS]') === 0) { parseGpsSentence(line.slice(5).trim(), S.gps); renderGps(); return; }
+  addRaw(line);
+  if (line.indexOf('$FC,') === 0) {
+    const before = S.lastTelem ? S.lastTelem.state : null;
+    const t = parseFcFields(line.split(','), 'USB', 0, 0, S.lastTelem);
+    if (t) applyTelemetry(t, before);
+    return;
+  }
+  if (line.indexOf('[LORA RX]') === 0) {
+    const p = parseLoraRxLine(line);
+    if (p) {
+      log('LORA RX #' + p.count + '  RSSI ' + p.rssi.toFixed(1) + ' dBm  SNR ' + p.snr.toFixed(1) + ' dB  ' + p.payload, 'log-lora');
+      if (p.payload.indexOf('FC,') === 0) {
+        const before = S.lastTelem ? S.lastTelem.state : null;
+        const t = parseFcFields(p.payload.split(','), 'LoRa', p.rssi, p.snr, S.lastTelem);
+        if (t) { t.rx = Math.max(t.rx, p.count); applyTelemetry(t, before); }
+      }
+    } else log(line, 'log-lora');
+    return;
+  }
+  if (line.indexOf('[ENCSCAN]') === 0) {
+    log(line, 'log-lora');
+    const m = /ACTIVE GPIO(\d+)\s+edges=(\d+) rate=([\d.]+)Hz low=(\d+)%/.exec(line);
+    if (m) S.encScan.push({ pin: parseInt(m[1], 10), edges: parseInt(m[2], 10), rate: parseFloat(m[3]) });
+    if (/no toggling pin found/.test(line)) {
+      setText('encScanResult', 'Pin scan: no GPIO toggled on any safe pin. Check encoder power (VCC/GND), the signal wires, and that the shaft actually turns.');
+      toast('No encoder activity found on any GPIO', 'bad');
+    }
+    if (/GPIO6 at ~2 Hz is the GPS PPS/.test(line)) {
+      const cands = S.encScan.filter(x => x.pin !== 6).sort((a, b) => b.edges - a.edges);
+      if (cands.length) {
+        setText('encScanResult', 'Pin scan: ' + S.encScan.map(x => 'GPIO' + x.pin + ' (' + x.edges + ' edges)').join(', ') + '. Candidate encoder channels: ' + cands.map(x => 'GPIO' + x.pin).join(' & ') + '  (GPIO6 = GPS PPS, ignore it).');
+        toast('Encoder pins: ' + cands.map(x => 'GPIO' + x.pin).join(', '), 'good');
+      } else {
+        setText('encScanResult', 'Pin scan: only GPIO6 (GPS PPS, 1 Hz) toggled. No encoder pulses on any GPIO - check encoder VCC/GND/signal wiring, or whether the shaft spins.');
+        toast('Only GPS PPS toggled - no encoder signal found', 'bad');
+      }
+    }
+    return;
+  }
+  if (line.indexOf('[FSM]') === 0 || line.indexOf('[SIM]') === 0) { log(line, line.indexOf('WARNING') >= 0 ? 'log-warn' : 'log-fsm'); return; }
+  if (line.indexOf('[LORA TX]') === 0 || line.indexOf('[MOTOR]') === 0) { log(line, 'log-warn'); return; }
+  if (line.indexOf('[ENC]') === 0 || line.indexOf('[INJECT]') === 0) { log(line, 'log-purple'); return; }
+  if (line.indexOf('$') === 0) return;
+  log(line, 'log-dim');
+}
+
+function applyTelemetry(t, prevState) {
+  if (t.reboot && S.lastTelem) {
+    S.altSeries = [];
+    log('Telemetry uptime reset (flight computer restarted) - chart cleared', 'log-warn');
+  }
+  const prev = S.lastTelem;
+  S.lastTelem = t; S.lastTelemAt = performance.now();
+  if (prevState !== t.state) {
+    const what = prev ? (prevState + ' \u2192 ' + t.state) : ('first state: ' + t.state);
+    log('[STATE] ' + what + '  (' + t.src + ', ' + t.via + ')  alt ' + t.alt.toFixed(1) + ' m', 'log-fsm');
+  }
+  const rel = t.uptime / 1000;
+  S.altSeries.push({ t: rel, alt: t.alt });
+  if (S.altSeries.length > MAX_SERIES) S.altSeries.splice(0, 1500);
+  const row = telemetryCsvRow(t);
+  S.csvRows.push(row);
+  if (S.csvRows.length > MAX_CSV_ROWS) S.csvRows.splice(0, 5000);
+  renderTelemetry(t);
+  requestChart();
+}
+
+/* ------------------------------------------------------------ rendering: flight */
+function renderGps() {
+  const g = S.gps, el = $('gpsStatus');
+  if (!el) return;
+  el.textContent = g.text;
+  el.className = 'pill ' + (g.fix ? 'fix' : (g.seen ? 'gps-seen' : 'off'));
+  const chip = $('sysGps');
+  if (chip) { chip.className = 'chip ' + (g.fix ? 'ok' : (g.seen ? 'warn' : 'neutral')); chip.lastElementChild.textContent = g.fix ? 'FIX' : (g.seen ? 'NO FIX' : '--'); }
+  $('sysGpsDetail').textContent = g.seen ? (g.fix ? (g.sats + ' sats \u00b7 ' + (g.alt !== null ? g.alt + ' m' : 'alt n/a') + (g.lat !== null ? ' \u00b7 ' + g.lat.toFixed(4) + ', ' + g.lon.toFixed(4) : '')) : (g.sats + ' in use \u00b7 ' + g.satsView + ' in view \u00b7 searching')) : 'no NMEA yet';
+}
+
+function fmtSigned(v, digits, unit) { return (v >= 0 ? '+' : '') + v.toFixed(digits) + (unit || ''); }
+
+function renderTelemetry(t) {
+  const badge = $('stateBadge');
+  badge.textContent = t.state;
+  badge.className = 'state-word ' + (STATE_CLASS[t.state] || 'idle');
+  $('heroCard').className = 'card hero span-12 ' + (STATE_CLASS[t.state] || 'idle');
+  // stepper
+  const cur = STATES.indexOf(t.state);
+  document.querySelectorAll('#stepper .step').forEach((el, i) => {
+    el.classList.toggle('done', i < cur);
+    el.classList.toggle('active', i === cur);
+  });
+  // meta
+  setText('metaSrc', t.src + (t.compact ? ' \u00b7 LoRa compact' : ''));
+  setText('metaSrcVia', t.via === 'LoRa' ? 'via LoRa radio' : 'via USB serial');
+  setText('metaStateTime', (t.stateMs / 1000).toFixed(1) + ' s');
+  setText('metaUptime', (t.uptime / 1000).toFixed(1) + ' s');
+  setText('metaDebounce', 'last state change seen at ' + (t.stateMs / 1000).toFixed(1) + ' s in state');
+  $('srcChip').textContent = t.src;
+  $('srcChip').className = 'chip ' + (t.src === 'SIM' ? 'sim' : 'live');
+  $('viaChip').textContent = t.via === 'LoRa' ? 'LoRa' : 'USB';
+  $('viaChip').className = 'chip ' + (t.via === 'LoRa' ? 'lora' : 'usb');
+  // KPI tiles
+  setText('kAlt', t.alt.toFixed(1)); setText('kAltSub', t.alt >= 1000 ? (t.alt / 1000).toFixed(2) + ' km above pad' : 'metres above pad');
+  setText('kPeak', t.peak.toFixed(1)); setText('kPeakSub', t.peak > 0 ? 'apogee recorded' : 'waiting for flight');
+  setText('kVspd', t.vspd === null ? '--' : fmtSigned(t.vspd, 1));
+  setText('kVspdSub', t.vspd === null ? 'needs 2 samples' : (t.vspd > 0.5 ? 'climbing' : (t.vspd < -0.5 ? 'falling' : 'level')));
+  setText('kAccel', fmtSigned(t.accel, 2)); setText('kAccelSub', 'g (gravity removed)'); $('kAccel').className = 'kpi-value ' + (t.accel > 2 ? 'hot' : (t.accel < -0.3 ? 'cold' : ''));
+  // battery tile
+  if (t.vbat > 0.5) {
+    setText('kBat', t.vbat.toFixed(2) + ' V'); setText('kBatSub', (t.soc >= 0 ? t.soc + '% \u00b7 ' : '') + (t.vbus > 1 ? 'charging/USB ' + t.vbus.toFixed(2) + ' V' : 'on battery'));
+    const pct = t.soc >= 0 ? clamp(t.soc, 0, 100) : clamp((t.vbat - 3.2) / (4.2 - 3.2) * 100, 0, 100);
+    $('batBar').style.width = pct + '%'; $('batBar').className = 'bar-fill ' + (pct < 20 ? 'bad' : (pct < 45 ? 'warn' : 'good'));
+  } else {
+    setText('kBat', 'USB power'); setText('kBatSub', 'no battery connected' + (t.vbus > 1 ? ' \u00b7 VBUS ' + t.vbus.toFixed(2) + ' V' : ''));
+    $('batBar').style.width = '0%'; $('batBar').className = 'bar-fill';
+  }
+  setText('kRadio', 'TX ' + t.tx + ' / RX ' + t.rx); setText('kRadioSub', t.txerr > 0 ? (t.txerr + ' TX errors') : (t.rx > 0 ? (t.rssi.toFixed(1) + ' dBm \u00b7 SNR ' + t.snr.toFixed(1) + ' dB') : 'no LoRa packets received yet'));
+  // systems rail
+  setChip('sysImu', t.imu ? 'OK' : 'FAIL', t.imu ? 'ok' : 'bad');
+  setChip('sysBaro', t.bme ? 'OK' : '--', t.bme ? 'ok' : 'bad');
+  setChip('sysLora', t.lora ? 'OK' : 'FAIL', t.lora ? 'ok' : 'bad');
+  setChip('sysEnc', t.encCount !== 0 ? (t.encCount + ' cts') : (t.motor ? 'SPINNING' : 'IDLE'), t.encCount !== 0 ? 'ok' : (t.motor ? 'warn' : 'neutral'));
+  setText('sysRadioTx', String(t.tx)); setText('sysRadioErr', String(t.txerr)); setText('sysRadioRx', String(t.rx));
+  setText('sysRssi', t.rx > 0 || t.via === 'LoRa' ? (t.rssi.toFixed(1) + ' dBm') : '--');
+  setText('sysSnr', t.rx > 0 || t.via === 'LoRa' ? (t.snr.toFixed(1) + ' dB') : '--');
+  setText('sysImuOk', t.imu ? 'OK' : 'FAIL'); setText('sysBaroOk', t.bme ? 'OK' : '--');
+  const bars = $('sysRssiBars').children;
+  const lit = (t.rx > 0 || t.via === 'LoRa') ? clamp(Math.round((t.rssi + 120) / 9), 0, 5) : 0;
+  for (let i = 0; i < bars.length; i++) bars[i].classList.toggle('on', i < lit);
+  setText('sysVbat', t.vbat > 0.5 ? (t.vbat.toFixed(2) + ' V') : 'no battery');
+  setText('sysVbus', t.vbus.toFixed(2) + ' V'); setText('sysVsys', t.vsys > 0 ? (t.vsys.toFixed(2) + ' V') : '--');
+  setText('sysEncDetail', t.encCount + ' counts \u00b7 ' + t.encRpm.toFixed(1) + ' rpm \u00b7 motor ' + (t.motor ? 'RUN' : 'STOP'));
+  setText('encLive', 'encoder count ' + t.encCount + '  \u00b7  rpm ' + t.encRpm.toFixed(1) + '  \u00b7  dir ' + (t.encRpm > 0.5 ? '+1' : (t.encRpm < -0.5 ? '-1' : '0')) + '  \u00b7  motor ' + (t.motor ? 'RUN' : 'STOP'));
+  // stuck / stale indicator
+  $('staleNote').classList.remove('show');
+}
+function setChip(id, text, cls) {
+  const el = $(id); if (!el) return;
+  el.className = 'chip ' + cls;
+  el.lastElementChild.textContent = text;
+}
+
+/* ------------------------------------------------------------ chart */
+function requestChart() {
+  if (S.chartPending) return;
+  S.chartPending = true;
+  requestAnimationFrame(() => { S.chartPending = false; drawChart(); });
+}
+function drawChart() {
+  const cv = $('chart');
+  if (!cv || cv.offsetParent === null) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const padL = 58, padR = 18, padT = 18, padB = 34;
+  const pw = Math.max(10, W - padL - padR), ph = Math.max(10, H - padT - padB);
+  const sc = computeChartScale(S.altSeries, S.chartWindow, 0);
+  const X = t => padL + clamp((t - sc.t0) / (sc.t1 - sc.t0), 0, 1) * pw;
+  const Y = a => padT + ph - clamp(a / sc.yMax, 0, 1) * ph;
+
+  // plot background
+  const bg = g.createLinearGradient(0, padT, 0, padT + ph);
+  bg.addColorStop(0, 'rgba(42, 120, 190, 0.10)'); bg.addColorStop(1, 'rgba(12, 18, 28, 0.0)');
+  g.fillStyle = bg; g.fillRect(padL, padT, pw, ph);
+
+  g.font = '11px "Segoe UI", system-ui, sans-serif';
+  g.lineWidth = 1;
+  // horizontal grid + y labels
+  for (let v = 0; v <= sc.yMax + 1e-9; v += sc.stepY) {
+    const y = Math.round(Y(v)) + 0.5;
+    g.strokeStyle = v === 0 ? '#33415c' : '#1a2232';
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(padL + pw, y); g.stroke();
+    g.fillStyle = '#7f8ca6'; g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : String(Number(v.toPrecision(6))), padL - 10, y);
+  }
+  // vertical grid + x labels
+  const startX = Math.ceil(sc.t0 / sc.stepX) * sc.stepX;
+  for (let v = startX; v <= sc.t1 + 1e-9; v += sc.stepX) {
+    const x = Math.round(X(v)) + 0.5;
+    g.strokeStyle = '#1a2232';
+    g.beginPath(); g.moveTo(x, padT); g.lineTo(x, padT + ph); g.stroke();
+    g.fillStyle = '#7f8ca6'; g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText(Number(v.toPrecision(6)) + ' s', x, padT + ph + 9);
+  }
+  g.strokeStyle = '#33415c'; g.strokeRect(padL + 0.5, padT + 0.5, pw - 1, ph - 1);
+
+  // series
+  const pts = [];
+  for (const p of S.altSeries) { if (p.t >= sc.t0 - sc.stepX && p.t <= sc.t1 + 1e-9) pts.push(p); }
+  const n = S.altSeries.length;
+  if (n >= 2 && pts.length >= 2) {
+    const maxPts = Math.max(200, Math.floor(pw * 1.5));
+    const stride = Math.max(1, Math.floor(pts.length / maxPts));
+    const sample = [];
+    for (let i = 0; i < pts.length; i += stride) sample.push(pts[i]);
+    if (sample[sample.length - 1] !== pts[pts.length - 1]) sample.push(pts[pts.length - 1]);
+    // area fill
+    g.beginPath();
+    g.moveTo(X(sample[0].t), Y(0));
+    for (const p of sample) g.lineTo(X(p.t), Y(p.alt));
+    g.lineTo(X(sample[sample.length - 1].t), Y(0));
+    g.closePath();
+    const grad = g.createLinearGradient(0, padT, 0, padT + ph);
+    grad.addColorStop(0, 'rgba(86, 190, 255, 0.30)'); grad.addColorStop(1, 'rgba(86, 190, 255, 0.02)');
+    g.fillStyle = grad; g.fill();
+    // line glow + line
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    const drawLine = () => { g.beginPath(); sample.forEach((p, i) => { const x = X(p.t), y = Y(p.alt); if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); }); };
+    g.strokeStyle = 'rgba(86, 190, 255, 0.20)'; g.lineWidth = 7; drawLine(); g.stroke();
+    g.strokeStyle = '#59c3ff'; g.lineWidth = 2.2; drawLine(); g.stroke();
+    // apogee dashed
+    const t = S.lastTelem;
+    if (t && t.peak > 0) {
+      const ya = Math.round(Y(t.peak)) + 0.5;
+      g.setLineDash([6, 5]); g.strokeStyle = 'rgba(255, 183, 77, 0.85)'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(padL, ya); g.lineTo(padL + pw, ya); g.stroke(); g.setLineDash([]);
+      const label = 'apogee ' + t.peak.toFixed(1) + ' m';
+      g.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      const tw = g.measureText(label).width + 14;
+      g.fillStyle = 'rgba(40, 30, 10, 0.85)'; g.fillRect(padL + 8, ya - 20, tw, 17);
+      g.fillStyle = '#ffbe66'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(label, padL + 15, ya - 11);
+    }
+    // latest point
+    const last = S.altSeries[n - 1];
+    if (last.t >= sc.t0) {
+      const lx = X(last.t), ly = Y(last.alt);
+      g.beginPath(); g.arc(lx, ly, 7, 0, Math.PI * 2); g.fillStyle = 'rgba(86, 190, 255, 0.25)'; g.fill();
+      g.beginPath(); g.arc(lx, ly, 3.5, 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill();
+      const lab = last.alt.toFixed(1) + ' m';
+      g.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      const tw2 = g.measureText(lab).width + 12;
+      let bx = lx - tw2 - 10; if (bx < padL + 4) bx = lx + 10; if (bx + tw2 > padL + pw - 4) bx = padL + pw - tw2 - 4;
+      let by = ly - 26; if (by < padT + 2) by = ly + 10;
+      g.fillStyle = 'rgba(12, 20, 32, 0.88)'; g.fillRect(bx, by, tw2, 18);
+      g.strokeStyle = 'rgba(86, 190, 255, 0.5)'; g.strokeRect(bx + 0.5, by + 0.5, tw2 - 1, 17);
+      g.fillStyle = '#d9efff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(lab, bx + 6, by + 9.5);
+    }
+  } else {
+    g.fillStyle = '#7f8ca6'; g.font = '13px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('Waiting for telemetry \u2014 click Connect USB or Demo Mode', padL + pw / 2, padT + ph / 2);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  // window badge
+  setText('chartInfo', S.altSeries.length + ' samples \u00b7 ' + (S.chartWindow ? ('last ' + S.chartWindow + ' s') : 'full flight') + ' \u00b7 y-max ' + sc.yMax + ' m');
+}
+
+/* ------------------------------------------------------------ CSV downloads */
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime || 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function downloadCsv() {
+  if (!S.csvRows.length) { toast('No telemetry captured yet', 'warn'); return; }
+  download('flight_' + stamp() + '.csv', CSV_HEADER + '\n' + S.csvRows.join('\n') + '\n');
+  log('CSV downloaded (' + S.csvRows.length + ' rows)', 'log-good'); toast('CSV downloaded', 'good');
+}
+
+/* ------------------------------------------------------------ demo mode */
+function startDemo() {
+  if (S.kind === 'usb') { log('Disconnect USB first to use Demo Mode', 'log-warn'); return; }
+  if (S.kind === 'demo') { stopDemo(); return; }
+  S.kind = 'demo'; S.demo = createDemoMission(); S.lastTelemAt = performance.now();
+  setConnUI(); switchTab('flight');
+  log('Demo Mode started: simulated 140 m flight, repeating. No hardware is being controlled.', 'log-good');
+  toast('Demo Mode: simulated flight running', 'info');
+  S.demo.timer = setInterval(() => {
+    if (S.kind !== 'demo' || !S.demo) return;
+    const fields = stepDemoMission(S.demo, 0.1);
+    const before = S.lastTelem ? S.lastTelem.state : null;
+    const t = parseFcFields(fields, 'USB', 0, 0, S.lastTelem);
+    if (t) applyTelemetry(t, before);
+  }, 100);
+}
+function stopDemo() {
+  if (S.demo && S.demo.timer) clearInterval(S.demo.timer);
+  S.demo = null; S.kind = 'none';
+  setConnUI();
+  log('Demo Mode stopped', 'log-warn');
+}
+
+/* ------------------------------------------------------------ quick commands */
+function addButton(parent, label, cmd, cls, lock) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn ' + (cls || '');
+  b.textContent = label;
+  if (lock) b.setAttribute('data-lock', '1');
+  b.addEventListener('click', () => { sendCommand(cmd); });
+  parent.appendChild(b);
+  return b;
+}
+function buildQuickButtons() {
+  const q = $('quickCmds');
+  [
+    ['Status', 'status'], ['Sensors', 'sensors'], ['I2C scan', 'scan'], ['PMU regs', 'onboard'],
+    ['Sim 40 m', 'sim 1 1 40'], ['Sim 150 m', 'sim 1.5 1.5 150'], ['Reset', 'reset'], ['RX info', 'rx'],
+    ['ARM / DISARM', 'arm'], ['Encoder', 'enc'], ['Enc reset', 'enc reset'], ['Telemetry OFF', 'tele off'],
+    ['Motor Fwd 800ms', 'm fwd 800'], ['Motor STOP', 'm stop'], ['Telemetry ON', 'tele on'], ['LoRa TX test', 'tx HELLO_FC']
+  ].forEach(c => addButton(q, c[0], c[1]));
+  const fsm = $('fsmButtons');
+  [['ARM (pad)', 'inject armed 8'], ['Burn', 'inject burn 8'], ['Coast', 'inject coast 35'], ['Descent', 'inject descent 12'], ['Landed', 'inject landed 10'], ['RESET', 'reset']]
+    .forEach(c => addButton(fsm, c[0], c[1], 'small', true));
+  const sim = $('simButtons');
+  [['Sim 40 m', 'sim 1 1 40'], ['Sim 150 m', 'sim 1.5 1.5 150'], ['Sim 500 m', 'sim 2 2 500'], ['RESET', 'reset']]
+    .forEach(c => addButton(sim, c[0], c[1], 'small', true));
+  const lora = $('loraButtons');
+  [['LoRa TX test', 'tx GROUND_STATION_TEST'], ['RX info', 'rx'], ['LoRa re-init', 'lora'], ['Telemetry ON', 'tele on'], ['Telemetry OFF', 'tele off'], ['Telemetry 1 Hz', 'tele rate 1000']]
+    .forEach(c => addButton(lora, c[0], c[1], 'small', true));
+}
+
+/* ------------------------------------------------------------ command input */
+function submitCommand() {
+  const inp = $('cmdInput');
+  const v = inp.value.trim();
+  if (!v) return;
+  sendCommand(v);
+  if (S.cmdHistory[S.cmdHistory.length - 1] !== v) S.cmdHistory.push(v);
+  if (S.cmdHistory.length > 40) S.cmdHistory.shift();
+  S.cmdIdx = -1; inp.value = '';
+}
+function historyStep(dir) {
+  const inp = $('cmdInput');
+  if (!S.cmdHistory.length) return;
+  if (S.cmdIdx === -1) S.cmdIdx = S.cmdHistory.length;
+  S.cmdIdx = clamp(S.cmdIdx + dir, 0, S.cmdHistory.length);
+  inp.value = S.cmdIdx >= S.cmdHistory.length ? '' : S.cmdHistory[S.cmdIdx];
+}
+
+/* ------------------------------------------------------------ diagnostics */
+function renderDiagnostics(results) {
+  const tb = $('diagRows'); tb.textContent = '';
+  let pass = 0, warn = 0, fail = 0, info = 0;
+  for (const r of results) {
+    if (r.result === 'PASS') pass++; else if (r.result === 'WARN') warn++; else if (r.result === 'FAIL') fail++; else info++;
+    const tr = document.createElement('tr');
+    tr.className = 'res-' + r.result;
+    const td1 = document.createElement('td'); td1.textContent = r.check;
+    const td2 = document.createElement('td');
+    const wrap = document.createElement('span'); wrap.className = 'res-tag r-' + r.result;
+    const icon = document.createElement('span'); icon.className = 'res-icon';
+    icon.textContent = r.result === 'PASS' ? '\u2713' : (r.result === 'FAIL' ? '\u2715' : (r.result === 'WARN' ? '!' : 'i'));
+    const word = document.createElement('span'); word.textContent = r.result;
+    wrap.appendChild(icon); wrap.appendChild(word); td2.appendChild(wrap);
+    const td3 = document.createElement('td'); td3.textContent = r.details;
+    tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3);
+    tb.appendChild(tr);
+  }
+  setText('diagCounts', pass + ' pass \u00b7 ' + warn + ' warn \u00b7 ' + fail + ' fail' + (info ? ' \u00b7 ' + info + ' info' : ''));
+  $('diagCounts').className = 'diag-counts ' + (fail ? 'has-fail' : (warn ? 'has-warn' : 'all-pass'));
+}
+
+async function runDiagnostics() {
+  if (S.kind !== 'usb') {
+    renderDiagnostics([{ check: 'Connection', result: 'FAIL', details: S.kind === 'demo' ? 'Demo Mode has no hardware - click Stop Demo and Connect USB first' : 'Connect the flight computer over USB first' }]);
+    toast('Connect over USB to run diagnostics', 'warn');
+    return;
+  }
+  if (S.busy) return;
+  setBusy(true);
+  $('diagRows').textContent = ''; setText('diagCounts', 'running...'); $('diagCounts').className = 'diag-counts';
+  $('rawBox').textContent = ''; S.captureRaw = true;
+  const mark = S.rawLines.length;
+  await sendCommand('status', true); await sleep(550);
+  await sendCommand('scan', true); await sleep(700);
+  await sendCommand('sensors', true); await sleep(550);
+  await sendCommand('onboard', true); await sleep(800);
+  await sendCommand('enc', true); await sleep(350);
+  S.captureRaw = false;
+  const txt = S.rawLines.slice(mark).join('\n');
+  const results = evaluateDiagnostics(txt, S.gps);
+  renderDiagnostics(results);
+  const fails = results.filter(r => r.result === 'FAIL').length;
+  log('Diagnostics finished: ' + results.length + ' checks, ' + fails + ' failed', fails ? 'log-warn' : 'log-good');
+  toast(fails ? ('Diagnostics done: ' + fails + ' failed') : 'Diagnostics done', fails ? 'warn' : 'good');
+  setBusy(false);
+}
+
+/* ------------------------------------------------------------ encoder accuracy test */
+function readEncoderInputs() {
+  const pwm = clamp(parseInt($('encPwm').value, 10) || 0, 0, 255);
+  const dur = clamp(parseInt($('encDur').value, 10) || 800, 100, 5000);
+  const trials = clamp(parseInt($('encTrials').value, 10) || 3, 1, 10);
+  let cpr = parseFloat($('encCpr').value); if (!(cpr > 0)) cpr = 528;
+  return { pwm, dur, trials, cpr, reverse: $('encRev').checked };
+}
+function encNote(r) { return r.counts === null ? 'no reply' : (!r.ok ? 'no pulses' : (r.dir === 'fwd' ? 'reference' : 'reverse')); }
+
+function renderEncoderRows(rows, summary) {
+  const tb = $('encRows'); tb.textContent = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    const dev = encoderRowDeviation(r, summary);
+    const cells = [
+      (r.dir === 'fwd' ? 'FWD' : 'REV') + ' #' + r.trial,
+      r.counts === null ? '\u2014' : String(r.counts),
+      r.counts === null ? '\u2014' : (r.counts / summary.cpr).toFixed(3),
+      r.counts === null ? '\u2014' : Math.abs(r.rpm).toFixed(1),
+      dev === null ? '\u2014' : ((dev >= 0 ? '+' : '') + dev.toFixed(1) + ' %'),
+      encNote(r)
+    ];
+    cells.forEach((c, i) => {
+      const td = document.createElement('td'); td.textContent = c;
+      if (i === 0) td.className = 'strong';
+      if (r.counts === null || !r.ok) td.classList.add('cell-warn');
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  }
+}
+
+function encoderSummaryText(summary) {
+  let text = 'Mean |counts| ' + summary.mean.toFixed(1) + '  \u00b7  stdev ' + summary.sd.toFixed(1) + '  \u00b7  range spread ' + summary.spread.toFixed(1) + '%\n';
+  text += 'Mean revolutions ' + summary.meanRevs.toFixed(3) + ' @ ' + summary.cpr + ' counts/rev  \u00b7  mean speed ' + summary.meanRpm.toFixed(1) + ' rpm';
+  if (summary.ratio !== null) text += '  \u00b7  forward/reverse ratio ' + summary.ratio.toFixed(3);
+  text += '\n' + summary.verdict + ' \u2014 ' + summary.message;
+  return text;
+}
+function applyEncoderResult(rows, summary, inp, silent) {
+  renderEncoderRows(rows, summary);
+  $('encSummary').textContent = encoderSummaryText(summary);
+  $('encSummary').className = 'summary ' + (summary.verdict === 'PASS' ? 'pass' : (summary.verdict === 'WARN' ? 'warn' : 'fail'));
+  S.encCsv = buildEncoderCsv(rows, summary, inp); S.encMeta = inp;
+  $('btnEncCsv').disabled = false;
+  if (!silent) {
+    log('Encoder test: ' + summary.verdict + ' \u2014 ' + summary.message, summary.verdict === 'PASS' ? 'log-good' : (summary.verdict === 'WARN' ? 'log-warn' : 'log-bad'));
+    toast('Encoder test: ' + summary.verdict, summary.verdict === 'PASS' ? 'good' : (summary.verdict === 'WARN' ? 'warn' : 'bad'));
+  }
+}
+
+/* preview data for the Test Bench (#bench-demo) - never queries hardware */
+function runBenchPreview() {
+  const sample = [
+    '--- STATUS ---',
+    'STATE IDLE (LIVE)  accel 0.00g  alt 0.0m  peak 0.0m  cnt 0  t_in_state 4906 ms',
+    'PMU OK id=0x4A VBAT 3.987V VBUS 5.091V VSYS 5.093V SOC 78/78% batt=1 vbus=1 T 24.5C',
+    'OLED OK @0x3C  BME OK @0x77  IMU(QMI8658 SPI cs34) OK whoami=0x05  MPU no',
+    'LORA OK  init=0  tx=42  txerr=0  rx=3  rssi_last=-72.0 snr=9.0',
+    'MOTOR STOP pwm=160 auto=0  EN=38 PH=39 SLP=21',
+    'ENC count=132 rpm=45.00 dir=1 cpr=528.0 ok=1 pins=A:2,B:3',
+    'I2C scan (peripheral bus 17/18):', '  0x1C QMC6310 MAG', '  0x3C OLED', '  0x77 BME/BMP',
+    'I2C scan (PMU bus 42/41):', '  0x34 AXP2101', '  0x51 PCF8563 RTC',
+    'IMU QMI8658 (SPI cs34): OK WHO_AM_I=0x05',
+    'IMU OK accelZ 0.012 g (bias x0.000 y0.000 z0.000)',
+    'IMU raw: x 0.010 y -0.020 z 1.012 g',
+    'BARO OK P 1013.10 hPa T 21.50 C alt 1.26 m (pad 1013.25 hPa)',
+    '[ENC] count=132 rpm=45.00 dir=1 cpr=528.0 ok=1 pins=A:2,B:3'
+  ].join('\n');
+  const g = newGpsState(); parseGpsSentence('$GNGGA,120000,4807.038,N,01131.000,E,1,09,0.9,430.0,M,46.9,M,,*47', g);
+  renderDiagnostics(evaluateDiagnostics(sample, g));
+  $('rawBox').textContent = sample;
+  const inp = readEncoderInputs();
+  const f = [528, 531, 526], r = [-524, -527, -523]; const rows = [];
+  f.forEach((c, i) => rows.push({ dir: 'fwd', trial: i + 1, counts: c, rpm: c / 4.4, ok: true }));
+  r.forEach((c, i) => rows.push({ dir: 'rev', trial: i + 1, counts: c, rpm: c / 4.4, ok: true }));
+  const summary = summarizeEncoder(rows, inp.cpr);
+  applyEncoderResult(rows, summary, inp, true);
+  S.encPreview = true;
+  $('testNote').textContent = 'Preview data only (#bench-demo): the diagnostics table and encoder results above are synthetic examples, not readings from the board. Click Connect USB and use the real buttons to test hardware.';
+  log('Test Bench preview loaded - synthetic example data, no hardware was queried.', 'log-warn');
+}
+
+async function runEncoderTest() {
+  if (S.kind !== 'usb') { toast('Connect over USB to run the encoder test', 'warn'); return; }
+  if (S.busy) return;
+  const inp = readEncoderInputs();
+  setBusy(true);
+  const dirs = inp.reverse ? ['fwd', 'rev'] : ['fwd'];
+  const total = inp.trials * dirs.length;
+  const tbody = $('encRows'); tbody.textContent = '';
+  $('encSummary').className = 'summary'; $('encSummary').textContent = 'Starting encoder accuracy test: ' + total + ' trials at PWM ' + inp.pwm + ', ' + inp.dur + ' ms each...';
+  $('btnEncTest').disabled = true;
+  $('encProgress').classList.add('show'); $('encProgressFill').style.width = '0%'; setText('encProgressText', 'Preparing...');
+  await sendCommand('m pwm ' + inp.pwm, true); await sleep(150);
+  await sendCommand('enc cpr ' + inp.cpr, true); await sleep(150);
+  const rows = []; let done = 0;
+  for (const d of dirs) {
+    for (let tr = 1; tr <= inp.trials; tr++) {
+      setText('encProgressText', ((d === 'fwd' ? 'Forward' : 'Reverse') + ' trial ' + tr + ' / ' + inp.trials + '  (motor running ' + inp.dur + ' ms)'));
+      await sendCommand('enc reset', true); await sleep(200);
+      await sendCommand('m ' + d + ' ' + inp.dur, true); await sleep(inp.dur + 700);
+      const mark = S.rawLines.length;
+      await sendCommand('enc', true); await sleep(350);
+      const rep = parseEncoderReply(S.rawLines.slice(mark).join('\n'));
+      if (rep) rows.push({ dir: d, trial: tr, counts: rep.counts, rpm: rep.rpm, ok: rep.ok });
+      else rows.push({ dir: d, trial: tr, counts: null, rpm: 0, ok: false });
+      done++;
+      $('encProgressFill').style.width = Math.round(done / total * 100) + '%';
+      await sleep(100);
+    }
+  }
+  const summary = summarizeEncoder(rows, inp.cpr);
+  applyEncoderResult(rows, summary, inp, false);
+  $('encProgress').classList.remove('show');
+  setBusy(false);
+}
+function exportEncCsv() {
+  if (!S.encCsv) { toast('Run the encoder accuracy test first', 'warn'); return; }
+  download('encoder_test_' + stamp() + '.csv', S.encCsv);
+  log('Encoder test CSV downloaded', 'log-good'); toast('Encoder CSV downloaded', 'good');
+}
+
+/* ------------------------------------------------------------ init */
+function init() {
+  buildQuickButtons();
+  document.querySelectorAll('.nav-tab').forEach(t => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+  $('btnConnect').addEventListener('click', requestAndConnect);
+  $('btnDemo').addEventListener('click', startDemo);
+  $('cmdSend').addEventListener('click', submitCommand);
+  $('cmdInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); submitCommand(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); historyStep(-1); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); historyStep(1); }
+  });
+  $('btnCsv').addEventListener('click', downloadCsv);
+  $('btnClearLog').addEventListener('click', () => { $('logBox').textContent = ''; });
+  $('btnClearChart').addEventListener('click', () => { S.altSeries = []; requestChart(); toast('Chart cleared (new samples continue)', 'info'); });
+  document.querySelectorAll('#chartWindow button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#chartWindow button').forEach(x => x.classList.remove('active'));
+    b.classList.add('active'); S.chartWindow = parseInt(b.dataset.window, 10) || 0; requestChart();
+  }));
+  $('btnDiagAll').addEventListener('click', runDiagnostics);
+  $('btnDiagStatus').addEventListener('click', () => sendCommand('status'));
+  $('btnDiagScan').addEventListener('click', () => sendCommand('scan'));
+  $('btnDiagSensors').addEventListener('click', () => sendCommand('sensors'));
+  $('btnDiagPmu').addEventListener('click', () => sendCommand('onboard'));
+  $('btnRawCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('rawBox').textContent); toast('Raw output copied', 'good'); } catch (e) { toast('Clipboard not available', 'warn'); }
+  });
+  $('btnRawClear').addEventListener('click', () => { $('rawBox').textContent = ''; });
+  $('btnEncTest').addEventListener('click', runEncoderTest);
+  $('btnEncCsv').addEventListener('click', exportEncCsv);
+  $('btnMFwd').addEventListener('click', () => sendCommand('m fwd ' + readEncoderInputs().dur));
+  $('btnMRev').addEventListener('click', () => sendCommand('m rev ' + readEncoderInputs().dur));
+  $('btnMStop').addEventListener('click', () => sendCommand('m stop'));
+  $('btnEncReset').addEventListener('click', () => sendCommand('enc reset'));
+  const startEncScan = (cmd) => {
+    if (S.kind !== 'usb') { toast('Connect over USB to scan GPIOs', 'warn'); return; }
+    S.encScan = []; setText('encScanResult', 'Scanning every GPIO - watch the motor / spin the shaft by hand now...');
+    sendCommand(cmd);
+  };
+  $('btnEncScan').addEventListener('click', () => startEncScan('encscan 4000 170'));
+  $('btnEncScanManual').addEventListener('click', () => startEncScan('encscan 10000 0'));
+  $('btnApplyFake').addEventListener('click', async () => {
+    const g = clamp(parseFloat($('fakeG').value) || 0, -50, 50), a = clamp(parseFloat($('fakeAlt').value) || 0, -1000, 100000);
+    $('fakeG').value = g; $('fakeAlt').value = a;
+    await sendCommand('setfake ' + g + ' ' + a);
+    $('testNote').textContent = 'Bypass sample set to ' + g + ' g / ' + a + ' m. While bypass is ON, live FSM states (ARMED..DESCENT) use this sample instead of the real sensors; IDLE and LANDED are never fed.';
+  });
+  $('btnBypassToggle').addEventListener('click', async () => {
+    const on = !$('bypassOn').checked;
+    $('bypassOn').checked = on;
+    const ok = await sendCommand('bypass ' + (on ? 'on' : 'off'));
+    $('testNote').textContent = ok ? ('Bypass ' + (on ? 'ON' : 'OFF') + ' (live states only).') : '';
+  });
+  if (!webSerialAvailable()) {
+    log('This browser has no Web Serial API. Use Microsoft Edge or Google Chrome for USB; Demo Mode works here.', 'log-warn');
+  }
+  setText('footerInfo', webSerialAvailable() ? 'Web Serial ready \u00b7 Edge / Chrome' : 'Web Serial unavailable in this browser');
+  setConnUI();
+  renderGps();
+  // staleness watchdog (telemetry expected every 500 ms)
+  setInterval(() => {
+    const has = S.lastTelemAt > 0 && S.lastTelem !== null;
+    const age = has ? (performance.now() - S.lastTelemAt) / 1000 : 0;
+    const stale = has && ((S.kind === 'usb' && age > 3) || (S.kind === 'demo' && age > 2));
+    const note = $('staleNote');
+    if (stale) { note.textContent = 'No telemetry for ' + age.toFixed(0) + ' s \u2014 is the flight computer running / telemetry on?'; note.classList.add('show'); }
+    else note.classList.remove('show');
+    if ($('tab-flight').classList.contains('active') && S.kind === 'demo') requestChart();
+  }, 500);
+  if (global.location && global.location.hash === '#demo') { setTimeout(startDemo, 150); }
+  else if (global.location && global.location.hash === '#bench') { switchTab('bench'); }
+  else if (global.location && global.location.hash === '#bench-demo') { switchTab('bench'); setTimeout(runBenchPreview, 150); }
+  requestChart();
+  document.documentElement.classList.add('ready');
+  // small hook for automated tests
+  global.__GS_APP__ = { S, processLine, handleLine: processLine, renderTelemetry, drawChart, evaluateDiagnostics, computeChartScale, parseFcFields, summarizeEncoder, buildEncoderCsv };
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+
+})(typeof window !== 'undefined' ? window : globalThis);

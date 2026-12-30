@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>T-Beam Supreme &middot; Flight Computer Ground Station</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="26" height="26"><path d="M16 3c4.6 2.6 7 6.8 7 12.2V19l3.2 3.1v2.4l-4.6-1.4c-.9 1.8-2.4 3.3-4.3 4.4l-.6 2.5h-1.4l-.6-2.5c-1.9-1.1-3.4-2.6-4.3-4.4L5.8 24.5v-2.4L9 19v-3.8C9 9.8 11.4 5.6 16 3zm0 8.2a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4z" fill="currentColor"/></svg>
+    </div>
+    <div class="brand-text">
+      <h1>Flight Computer <span>Ground Station</span></h1>
+      <p>T-Beam Supreme &middot; ESP32-S3 &middot; SX1262 &middot; AXP2101 &middot; SH1106 &middot; BME280 &middot; DRV8838</p>
+    </div>
+  </div>
+
+  <nav class="nav" aria-label="Pages">
+    <button type="button" class="nav-tab active" data-tab="flight">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 17l5-5 4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Flight Monitor
+    </button>
+    <button type="button" class="nav-tab" data-tab="bench">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4A2 2 0 0019 18l-5-9V3M8 15h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      Test Bench
+    </button>
+  </nav>
+
+  <div class="conn">
+    <span id="gpsStatus" class="pill off">GPS: -</span>
+    <span id="connStatus" class="pill off">Not connected</span>
+    <button type="button" id="btnDemo" class="btn ghost">Demo Mode</button>
+    <button type="button" id="btnConnect" class="btn primary">
+      <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M9 3v6M15 3v6M7 9h10v3a5 5 0 01-10 0V9zM12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      Connect USB
+    </button>
+  </div>
+</header>
+
+<main>
+<!-- ============================================================ FLIGHT MONITOR -->
+<section id="tab-flight" class="page active" aria-label="Flight Monitor">
+  <div class="grid grid-flight">
+
+    <!-- hero -->
+    <article id="heroCard" class="card hero idle span-12">
+      <div class="hero-main">
+        <div class="hero-state">
+          <div class="hero-eyebrow">Flight state</div>
+          <div id="stateBadge" class="state-word idle">NO DATA</div>
+          <div class="hero-chips">
+            <span id="srcChip" class="chip neutral"><span class="chip-dot"></span><span>--</span></span>
+            <span id="viaChip" class="chip neutral"><span class="chip-dot"></span><span>--</span></span>
+            <span class="hero-inline">source <b id="metaSrc">--</b> <i id="metaSrcVia"></i></span>
+          </div>
+        </div>
+        <ol id="stepper" class="stepper" aria-label="Flight phases">
+          <li class="step"><span class="step-dot"></span><span class="step-name">IDLE</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">ARMED</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">BURN</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">COAST</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">DESCENT</span></li>
+          <li class="step"><span class="step-dot"></span><span class="step-name">LANDED</span></li>
+        </ol>
+      </div>
+      <div class="hero-meta">
+        <div class="meta"><label>Time in state</label><b id="metaStateTime">--</b></div>
+        <div class="meta"><label>FC uptime</label><b id="metaUptime">--</b></div>
+        <div class="meta wide"><label>FSM</label><span id="metaDebounce">5 consecutive qualifying samples per transition</span></div>
+      </div>
+      <div id="staleNote" class="stale-note" role="status"></div>
+    </article>
+
+    <!-- KPI row -->
+    <article class="card kpi span-2 kpi-alt">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 20V4M4 20h16M7 15l4-5 3 3 5-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Altitude</label></div>
+      <div class="kpi-value"><span id="kAlt">--</span><em>m</em></div>
+      <div id="kAltSub" class="kpi-sub">above pad</div>
+    </article>
+    <article class="card kpi span-2 kpi-peak">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 18l6-8 4 5 3-4 5 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Apogee</label></div>
+      <div class="kpi-value"><span id="kPeak">--</span><em>m</em></div>
+      <div id="kPeakSub" class="kpi-sub">peak altitude</div>
+    </article>
+    <article class="card kpi span-2 kpi-vspd">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 20V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Vertical speed</label></div>
+      <div class="kpi-value"><span id="kVspd">--</span><em>m/s</em></div>
+      <div id="kVspdSub" class="kpi-sub">derived from altitude</div>
+    </article>
+    <article class="card kpi span-2 kpi-accel">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 12h4l2-7 4 14 2-7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><label>Vertical acceleration</label></div>
+      <div class="kpi-value"><span id="kAccel">--</span><em>g</em></div>
+      <div id="kAccelSub" class="kpi-sub">gravity removed</div>
+    </article>
+    <article class="card kpi span-2 kpi-bat">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><rect x="3" y="8" width="16" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 11v3M6 11v3M9 11v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><label>Battery</label></div>
+      <div class="kpi-value small"><span id="kBat">--</span></div>
+      <div class="bar"><div id="batBar" class="bar-fill"></div></div>
+      <div id="kBatSub" class="kpi-sub">PMU ADC</div>
+    </article>
+    <article class="card kpi span-2 kpi-radio">
+      <div class="kpi-head"><span class="kpi-icon"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 13v8M8.5 9.5a5 5 0 017 0M5.6 6.6a9 9 0 0112.8 0M12 12.5h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><label>LoRa radio</label></div>
+      <div class="kpi-value small"><span id="kRadio">--</span></div>
+      <div id="kRadioSub" class="kpi-sub">915 MHz &middot; SF7 &middot; BW500</div>
+    </article>
+
+    <!-- chart -->
+    <article class="card chart-card span-8">
+      <div class="card-head">
+        <div>
+          <h2>Altitude profile</h2>
+          <div class="legend"><span class="lg alt"></span>altitude <span class="lg peak"></span>apogee</div>
+        </div>
+        <div class="head-tools">
+          <span id="chartInfo" class="info-text"></span>
+          <div id="chartWindow" class="seg" role="group" aria-label="Chart time window">
+            <button type="button" class="active" data-window="30">30 s</button>
+            <button type="button" data-window="60">60 s</button>
+            <button type="button" data-window="0">Full</button>
+          </div>
+          <button type="button" id="btnClearChart" class="btn small ghost">Clear</button>
+        </div>
+      </div>
+      <canvas id="chart" aria-label="Altitude over time chart"></canvas>
+    </article>
+
+    <!-- systems rail -->
+    <article class="card systems span-4">
+      <div class="card-head"><h2>Vehicle systems</h2><span class="info-text">from telemetry</span></div>
+      <div class="sys-grid">
+        <div id="sysImu" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysBaro" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysLora" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysGps" class="chip neutral"><span class="chip-dot"></span><span>--</span></div>
+        <div id="sysEnc" class="chip neutral"><span class="chip-dot"></span><span>IDLE</span></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-row"><label>IMU (QMI8658)</label><span>accel <b id="sysImuOk">--</b></span></div>
+        <div class="sys-row"><label>Barometer</label><span>BME280 <b id="sysBaroOk">--</b></span></div>
+        <div class="sys-row"><label>GNSS</label><span id="sysGpsDetail">no NMEA yet</span></div>
+        <div class="sys-row"><label>Encoder / motor</label><span id="sysEncDetail">0 counts &middot; 0.0 rpm &middot; motor STOP</span></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-sub">Power (AXP2101)</div>
+        <div class="kv"><label>Battery</label><b id="sysVbat">--</b></div>
+        <div class="kv"><label>VBUS</label><b id="sysVbus">--</b></div>
+        <div class="kv"><label>VSYS</label><b id="sysVsys">--</b></div>
+      </div>
+      <div class="sys-block">
+        <div class="sys-sub">Radio (SX1262)</div>
+        <div class="kv"><label>TX / errors / RX</label><span><b id="sysRadioTx">0</b> / <b id="sysRadioErr">0</b> / <b id="sysRadioRx">0</b></span></div>
+        <div class="kv"><label>Last RSSI</label><span class="rssi-wrap"><span id="sysRssiBars" class="rssi-bars"><i></i><i></i><i></i><i></i><i></i></span><b id="sysRssi">--</b></span></div>
+        <div class="kv"><label>Last SNR</label><b id="sysSnr">--</b></div>
+      </div>
+    </article>
+
+    <!-- event log -->
+    <article class="card log-card span-7">
+      <div class="card-head">
+        <div><h2>Event log</h2><span class="info-text">state changes, commands, LoRa RX, errors</span></div>
+        <div class="head-tools">
+          <button type="button" id="btnCsv" class="btn small">Download CSV</button>
+          <button type="button" id="btnClearLog" class="btn small ghost">Clear</button>
+        </div>
+      </div>
+      <div id="logBox" class="logbox" role="log" aria-live="polite"></div>
+    </article>
+
+    <!-- command console -->
+    <article class="card cmd-card span-5">
+      <div class="card-head"><h2>Command console</h2><span class="info-text">press Enter &middot; Arrow Up = history</span></div>
+      <div class="cmd-row">
+        <input id="cmdInput" type="text" placeholder="e.g. sim 1 1 40" autocomplete="off" spellcheck="false" aria-label="Command">
+        <button type="button" id="cmdSend" class="btn primary">Send</button>
+      </div>
+      <div id="quickCmds" class="btn-grid"></div>
+      <p class="hint"><code>sim [pad_s] [burn_s] [apogee_m]</code> runs a simulated flight. <code>arm</code> arms live sensors. <code>help</code> lists every command.</p>
+    </article>
+  </div>
+</section>
+
+<!-- ============================================================ TEST BENCH -->
+<section id="tab-bench" class="page" aria-label="Test Bench">
+  <div class="grid grid-bench">
+
+    <!-- diagnostics -->
+    <article class="card diag-card span-7">
+      <div class="card-head">
+        <div>
+          <h2>Subsystem diagnostics</h2>
+          <span class="info-text">Sends status, I2C scan, sensor read, PMU register dump and encoder query, then grades each subsystem.</span>
+        </div>
+        <div class="head-tools">
+          <span id="diagCounts" class="diag-counts">not run yet</span>
+          <button type="button" id="btnDiagAll" data-lock class="btn primary">Run All Diagnostics</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button type="button" id="btnDiagStatus" data-lock class="btn small">Status</button>
+        <button type="button" id="btnDiagScan" data-lock class="btn small">I2C scan</button>
+        <button type="button" id="btnDiagSensors" data-lock class="btn small">Sensors</button>
+        <button type="button" id="btnDiagPmu" data-lock class="btn small">PMU regs</button>
+      </div>
+      <div class="table-wrap">
+        <table class="res-table">
+          <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody id="diagRows"><tr><td colspan="3" class="empty">No diagnostics yet. Connect the flight computer over USB and click <b>Run All Diagnostics</b>.</td></tr></tbody>
+        </table>
+      </div>
+      <details class="raw-details">
+        <summary>Raw device output <span class="info-text">(click to expand)</span></summary>
+        <div class="head-tools raw-tools">
+          <button type="button" id="btnRawCopy" class="btn small ghost">Copy</button>
+          <button type="button" id="btnRawClear" class="btn small ghost">Clear</button>
+        </div>
+        <pre id="rawBox" class="rawbox"></pre>
+      </details>
+    </article>
+
+    <!-- encoder bench -->
+    <article class="card enc-card span-5">
+      <div class="card-head">
+        <div>
+          <h2>Motor + encoder accuracy bench</h2>
+          <span class="info-text">DRV8838 EN=GPIO39 PH=GPIO38 (verified) &middot; encoder A=GPIO2 B=GPIO48 (auto-detected, 3.3 V-safe)</span>
+        </div>
+      </div>
+      <div class="form-grid">
+        <label>PWM<input id="encPwm" type="number" value="160" min="0" max="255" step="5"></label>
+        <label>Run time (ms)<input id="encDur" type="number" value="800" min="100" max="5000" step="50"></label>
+        <label>Trials<input id="encTrials" type="number" value="3" min="1" max="10"></label>
+        <label>Counts / rev<input id="encCpr" type="number" value="528" min="1" step="1"></label>
+        <label class="check"><input id="encRev" type="checkbox" checked> reverse pass</label>
+      </div>
+      <div class="btn-row">
+        <button type="button" id="btnEncTest" data-lock class="btn primary">Run encoder accuracy test</button>
+        <button type="button" id="btnMFwd" data-lock class="btn">Fwd</button>
+        <button type="button" id="btnMRev" data-lock class="btn">Rev</button>
+        <button type="button" id="btnEncReset" data-lock class="btn">Enc reset</button>
+        <button type="button" id="btnMStop" class="btn danger">STOP</button>
+      </div>
+      <div class="btn-row" style="margin-top:7px">
+        <button type="button" id="btnEncScan" data-lock class="btn small">Find encoder pins (spin motor 4 s)</button>
+        <button type="button" id="btnEncScanManual" data-lock class="btn small">Find pins (I spin it by hand 10 s)</button>
+      </div>
+      <div id="encScanResult" class="note" aria-live="polite"></div>
+      <div id="encProgress" class="progress"><div id="encProgressText" class="progress-text"></div><div class="bar"><div id="encProgressFill" class="bar-fill"></div></div></div>
+      <div id="encLive" class="live-strip">encoder count 0 &middot; rpm 0.0 &middot; dir 0 &middot; motor STOP</div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Trial</th><th>Counts</th><th>Revolutions</th><th>RPM</th><th>Dev. vs mean</th><th>Note</th></tr></thead>
+          <tbody id="encRows"><tr><td colspan="6" class="empty">Not run yet.</td></tr></tbody>
+        </table>
+      </div>
+      <div id="encSummary" class="summary">Each trial resets the encoder, spins the motor for the set time (firmware auto-stops it), then reads the encoder. PASS requires pulses and a forward-count range spread of 15% or less, with forward/reverse counts within 15% if the reverse pass is enabled.</div>
+      <div class="btn-row end"><button type="button" id="btnEncCsv" class="btn small" disabled>Export test CSV</button></div>
+    </article>
+
+    <!-- flight software + LoRa -->
+    <article class="card fsw-card span-5">
+      <div class="card-head"><h2>Flight software + LoRa tests</h2></div>
+      <div class="grid-2">
+        <div>
+          <h3 class="sub">FSM injection (live path)</h3>
+          <p class="hint">ARM (pad) &rarr; Burn &rarr; Coast &rarr; Descent &rarr; Landed &rarr; RESET. Each step needs 5 qualifying samples.</p>
+          <div id="fsmButtons" class="btn-row wrap"></div>
+        </div>
+        <div>
+          <h3 class="sub">Simulated flights</h3>
+          <div id="simButtons" class="btn-row wrap"></div>
+          <h3 class="sub">LoRa &amp; telemetry</h3>
+          <div id="loraButtons" class="btn-row wrap"></div>
+        </div>
+      </div>
+      <h3 class="sub">Sensor bypass</h3>
+      <div class="bypass-row">
+        <label class="check"><input id="bypassOn" type="checkbox"> bypass on</label>
+        <label>fake accel (g)<input id="fakeG" type="number" value="3" step="0.1"></label>
+        <label>fake alt (m)<input id="fakeAlt" type="number" value="50" step="1"></label>
+        <button type="button" id="btnApplyFake" data-lock class="btn small">Apply values</button>
+        <button type="button" id="btnBypassToggle" data-lock class="btn small">Toggle bypass</button>
+      </div>
+      <div id="testNote" class="note">Bypass replaces the real sensor sample with the synthetic values above while the FSM is in a live state (ARMED &rarr; BURN &rarr; COAST &rarr; DESCENT). IDLE and LANDED are never fed, so the readings only change after you arm. Use it to exercise the live FSM while the IMU on this board fails its ID check.</div>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer>
+  <span>Single-file ground station &middot; Web Serial (Edge / Chrome, desktop) &middot; 115200 baud &middot; USB now, LoRa via LoRaReceiver.ino</span>
+  <span id="footerInfo"></span>
+</footer>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+
+<script>/*__JS__*/</script>
+</body>
+</html>

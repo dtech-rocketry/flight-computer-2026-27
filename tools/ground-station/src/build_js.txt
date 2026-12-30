@@ -1,0 +1,14 @@
+// Build script: inlines src/style.css + src/app.js into a single ../index.html
+// Usage: node src/build.js
+const fs = require('fs');
+const path = require('path');
+const root = __dirname;
+const tpl = fs.readFileSync(path.join(root, 'template.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+const js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+if (/<\/script/i.test(js)) throw new Error('app.js must not contain a closing script tag');
+if (!tpl.includes('/*__CSS__*/') || !tpl.includes('/*__JS__*/')) throw new Error('template markers missing');
+const out = tpl.replace('/*__CSS__*/', () => css).replace('/*__JS__*/', () => js);
+const target = path.join(root, '..', 'index.html');
+fs.writeFileSync(target, out, 'utf8');
+console.log('Built ' + path.normalize(target) + ' (' + out.length + ' bytes)');

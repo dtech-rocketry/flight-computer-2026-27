@@ -1,0 +1,279 @@
+// Unit tests for the pure logic of the Ground Station web app.
+// Run:  node src/test.js
+const assert = require('assert');
+const P = require('./app.js');
+let passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  PASS  ' + name); }
+  catch (e) { failed++; console.log('  FAIL  ' + name + '\n        ' + (e && e.message ? e.message : e)); }
+}
+
+console.log('chart scaling');
+test('nice steps across magnitudes', () => {
+  assert.strictEqual(P.niceStep(100, 5), 20);
+  assert.strictEqual(P.niceStep(49, 5), 10);
+  assert.strictEqual(P.niceStep(0.4, 5), 0.1);
+  assert.strictEqual(P.niceStep(17250, 5), 5000);
+});
+test('scale for a 40 m flight', () => {
+  const s = P.computeChartScale([{ t: 0, alt: 0 }, { t: 1, alt: 20 }, { t: 2, alt: 42.85 }], 30);
+  assert.strictEqual(s.yMax, 50); assert.strictEqual(s.stepY, 10);
+  assert.strictEqual(s.t0, 0); assert.strictEqual(s.t1, 5, 'short series gets a minimum 5 s axis');
+  assert.ok(s.stepX > 0);
+});
+test('scale for 500 m, 15 km and 100 km flights', () => {
+  const a = P.computeChartScale([{ t: 0, alt: 0 }, { t: 10, alt: 512 }], 30); assert.ok(a.yMax >= 512 && a.yMax % a.stepY === 0 && a.yMax <= 650, JSON.stringify(a));
+  const b = P.computeChartScale([{ t: 0, alt: 0 }, { t: 100, alt: 15200 }], 60); assert.ok(b.yMax >= 15200 && b.yMax % b.stepY === 0, JSON.stringify(b));
+  const c = P.computeChartScale([{ t: 0, alt: 0 }, { t: 500, alt: 99000 }], 0); assert.ok(c.yMax >= 99000 && c.yMax % c.stepY === 0, JSON.stringify(c));
+});
+test('rolling 30 s window and full-flight window', () => {
+  const series = []; for (let i = 0; i <= 120; i++) series.push({ t: i, alt: i < 60 ? i * 2 : 120 - (i - 60) });
+  const w = P.computeChartScale(series, 30); assert.strictEqual(w.t1, 120); assert.strictEqual(w.t0, 90);
+  const all = P.computeChartScale(series, 0); assert.strictEqual(all.t0, 0); assert.strictEqual(all.t1, 120);
+});
+test('empty series and tiny series are safe', () => {
+  const s0 = P.computeChartScale([], 30); assert.ok(s0.yMax >= 10 && s0.t1 > s0.t0);
+  const s1 = P.computeChartScale([{ t: 0, alt: 0 }], 30); assert.ok(s1.t1 - s1.t0 >= 5);
+});
+
+console.log('telemetry parsing');
+const fullLine = '$FC,BURN,SIM,2.40,12.30,12.30,0.00,5.09,5.09,-1,12000,0,1,1,22,0,0,0.00,0.00,800,5,-300,42.50,1';
+test('full 24-field USB telemetry line', () => {
+  const t = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  assert.ok(t); assert.strictEqual(t.state, 'BURN'); assert.strictEqual(t.src, 'SIM'); assert.strictEqual(t.accel, 2.4); assert.strictEqual(t.alt, 12.3);
+  assert.strictEqual(t.vbat, 0); assert.strictEqual(t.vbus, 5.09); assert.strictEqual(t.soc, -1); assert.strictEqual(t.uptime, 12000);
+  assert.strictEqual(t.imu, 0); assert.strictEqual(t.bme, 1); assert.strictEqual(t.lora, 1); assert.strictEqual(t.tx, 22);
+  assert.strictEqual(t.encCount, -300); assert.strictEqual(t.encRpm, 42.5); assert.strictEqual(t.motor, 1); assert.strictEqual(t.debounce, 5);
+  assert.strictEqual(t.vspd, null); assert.strictEqual(t.compact, false); assert.strictEqual(t.via, 'USB');
+});
+test('vertical speed derived from consecutive same-state samples', () => {
+  const a = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  const b = P.parseFcFields('$FC,BURN,SIM,2.40,14.80,14.80,0.00,5.09,5.09,-1,12500,0,1,1,23,0,0,0.00,0.00,1300,5,-100,40.00,1'.split(','), 'USB', 0, 0, a);
+  assert.ok(Math.abs(b.vspd - 5.0) < 1e-9, 'vspd=' + b.vspd);
+  const c = P.parseFcFields('$FC,COAST,SIM,-1.00,20.0,20.0,0.00,5.09,5.09,-1,13000,0,1,1,23,0,0,0.00,0.00,1800,5,-90,0.00,0'.split(','), 'USB', 0, 0, b);
+  assert.strictEqual(c.vspd, null, 'no vspd across a state change');
+});
+test('irregular dt is rejected for vspd (no absurd spikes)', () => {
+  const a = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  const b = P.parseFcFields('$FC,BURN,SIM,2.40,14.80,14.80,0.00,5.09,5.09,-1,26000,0,1,1,23,0,0,0.00,0.00,1300,5,-100,40.00,1'.split(','), 'USB', 0, 0, a);
+  assert.strictEqual(b.vspd, null);
+});
+test('compact LoRa payload + RSSI/SNR override + previous extras kept', () => {
+  const prev = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  const t = P.parseFcFields('FC,COAST,LIVE,0.00,41.2,41.5,4.05,5.00,87,120'.split(','), 'LoRa', -77.5, 8.2, prev);
+  assert.ok(t); assert.strictEqual(t.compact, true); assert.strictEqual(t.state, 'COAST'); assert.strictEqual(t.alt, 41.2); assert.strictEqual(t.uptime, 120000);
+  assert.strictEqual(t.rssi, -77.5); assert.strictEqual(t.snr, 8.2); assert.strictEqual(t.tx, 22); assert.strictEqual(t.imu, 0);
+  assert.strictEqual(t.via, 'LoRa');
+});
+test('legacy 20-field line still parses', () => {
+  const t = P.parseFcFields('$FC,IDLE,LIVE,0.00,0.0,0.0,0.00,5.09,5.09,-1,9903,0,1,1,15,0,0,0.0,0.0,1200,5'.split(','), 'USB', 0, 0, null);
+  assert.ok(t); assert.strictEqual(t.encCount, 0); assert.strictEqual(t.gone, undefined); assert.strictEqual(t.uptime, 9903);
+});
+test('malformed lines are rejected', () => {
+  assert.strictEqual(P.parseFcFields(null, 'USB'), null);
+  assert.strictEqual(P.parseFcFields('$FC,FLYING,SIM,1,1,1,0,5,5,-1,100,0,1,1,1,0,0,0,0,0,5'.split(','), 'USB'), null);
+  assert.strictEqual(P.parseFcFields('$FC,BURN,SIM,NaN,12,12,0,5,5,-1,100,0,1,1,1,0,0,0,0,0,5'.split(','), 'USB'), null);
+  assert.strictEqual(P.parseFcFields('$FC,BURN,SIM,2,999999,12,0,5,5,-1,100,0,1,1,1,0,0,0,0,0,5'.split(','), 'USB'), null);
+  assert.strictEqual(P.parseFcFields('hello,world', 'USB'), null);
+});
+test('restart detection clears flag only when uptime goes backwards', () => {
+  const a = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  const back = P.parseFcFields('$FC,IDLE,LIVE,0.00,0.0,0.0,0.00,5.09,5.09,-1,900,0,1,1,1,0,0,0.0,0.0,400,5,0,0.00,0'.split(','), 'USB', 0, 0, a);
+  assert.strictEqual(back.reboot, true);
+  const fwd = P.parseFcFields('$FC,BURN,SIM,2.40,12.80,12.80,0.00,5.09,5.09,-1,12500,0,1,1,23,0,0,0.00,0.00,1300,5,0,0.00,0'.split(','), 'USB', 0, 0, a);
+  assert.strictEqual(fwd.reboot, false);
+});
+test('CSV row has 25 columns matching the header', () => {
+  const t = P.parseFcFields(fullLine.split(','), 'USB', 0, 0, null);
+  const row = P.telemetryCsvRow(t, '2026-12-20T00:00:00.000Z');
+  assert.strictEqual(P.CSV_HEADER.split(',').length, 25);
+  assert.strictEqual(row.split(',').length, 25);
+  assert.ok(row.indexOf('BURN,SIM,2.40,12.30,12.30') > 0);
+});
+test('LoRa RX console line parsing', () => {
+  const p = P.parseLoraRxLine('[LORA RX] #7 RSSI -66.5 dBm SNR 9.5 dB len 34: FC,COAST,LIVE,0.00,41.2,41.5,4.05,5.00,87,120');
+  assert.ok(p); assert.strictEqual(p.count, 7); assert.strictEqual(p.rssi, -66.5); assert.strictEqual(p.snr, 9.5); assert.strictEqual(p.len, 34);
+  assert.ok(p.payload.indexOf('FC,COAST') === 0);
+  assert.strictEqual(P.parseLoraRxLine('[LORA RX] readData error -7'), null);
+});
+
+console.log('GPS parsing');
+test('no-fix GGA (real capture from this board)', () => {
+  const g = P.newGpsState();
+  P.parseGpsSentence('$GNGGA,223729.00,,,,,0,05,7.38,,,,,,*4E', g);
+  assert.strictEqual(g.seen, true); assert.strictEqual(g.fix, false); assert.strictEqual(g.sats, 5);
+  assert.ok(/no fix/.test(g.text) && /5 in use/.test(g.text), g.text);
+  P.parseGpsSentence('$GPGSV,1,1,02,20,,,19,25,,,21,1*68', g);
+  assert.ok(/2 in view/.test(g.text), g.text);
+});
+test('fixed GGA gives lat/lon/alt and FIX text', () => {
+  const g = P.newGpsState();
+  P.parseGpsSentence('$GNGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47', g);
+  assert.strictEqual(g.fix, true); assert.strictEqual(g.quality, 1); assert.strictEqual(g.sats, 8); assert.strictEqual(g.alt, 545.4);
+  assert.ok(Math.abs(g.lat - 48.1173) < 1e-4); assert.ok(Math.abs(g.lon - 11.51667) < 1e-4);
+  assert.ok(/FIX \(1\) .* 8 sats .* 545\.4 m/.test(g.text), g.text);
+});
+test('southern/western hemispheres are negative', () => {
+  const g = P.newGpsState();
+  P.parseGpsSentence('$GPGGA,000000,3352.000,S,15112.000,W,2,10,1.0,20.0,M,0,M,,*00', g);
+  assert.ok(g.lat < 0 && g.lon < 0); assert.strictEqual(g.fix, true);
+});
+test('non-GGA sentences are ignored safely', () => {
+  const g = P.newGpsState();
+  P.parseGpsSentence('$GNRMC,,V,,,,,,,,,,N,V*37', g); assert.strictEqual(g.seen, true); assert.strictEqual(g.fix, false);
+  P.parseGpsSentence('garbage', g); assert.strictEqual(g.fix, false);
+});
+
+console.log('diagnostics evaluation');
+const REAL_OUTPUT = [
+  '--- STATUS ---',
+  'STATE IDLE (LIVE)  accel 0.00g  alt 0.0m  peak 0.0m  cnt 0  t_in_state 4906 ms',
+  'PMU OK id=0x4A VBAT 0.000V(no batt) VBUS 5.091V VSYS 5.093V SOC --/-1% batt=0 vbus=1 T n/a',
+  'OLED OK @0x3C  BME OK @0x77  IMU(QMI8658 SPI cs34) MISSING whoami=0x3E  MPU no',
+  'LORA OK  init=0  tx=10  txerr=0  rx=0  rssi_last=0.0 snr=0.0',
+  'MOTOR STOP pwm=160 auto=0  EN=38 PH=39 SLP=21',
+  'ENC count=0 rpm=0.00 dir=0 cpr=528.0 ok=0 pins=A:2,B:3',
+  'I2C scan (peripheral bus 17/18):',
+  '  0x1C QMC6310 MAG',
+  '  0x3C OLED',
+  '  0x77 BME/BMP',
+  'I2C scan (PMU bus 42/41):',
+  '  0x34 AXP2101',
+  '  0x51 PCF8563 RTC',
+  'IMU QMI8658 (SPI cs34): MISSING WHO_AM_I=0x3E',
+  'LoRa init state=0 (0=OK, -2=timeout, -7=-701 chip not found, ...)',
+  'IMU no data accelZ 0.000 g (bias x0.000 y0.000 z0.000)',
+  'BARO OK P 993.19 hPa T 18.65 C alt 425.58 m (pad 1013.25 hPa)',
+  '[ENC] count=0 rpm=0.00 dir=0 cpr=528.0 ok=0 pins=A:2,B:3'
+].join('\n');
+test('real board capture is graded correctly', () => {
+  const g = P.newGpsState(); P.parseGpsSentence('$GNGGA,223729.00,,,,,0,05,7.38,,,,,,*4E', g);
+  const r = P.evaluateDiagnostics(REAL_OUTPUT, g);
+  const by = n => r.find(x => x.check === n);
+  assert.strictEqual(by('AXP2101 PMU').result, 'PASS');
+  assert.ok(/VBUS 5\.091 V/.test(by('AXP2101 PMU').details), by('AXP2101 PMU').details);
+  assert.ok(/TS temp n\/a/.test(by('AXP2101 PMU').details), by('AXP2101 PMU').details);
+  assert.ok(/battery not connected/.test(by('AXP2101 PMU').details));
+  assert.strictEqual(by('I2C device scan').result, 'PASS');
+  assert.ok(/0x3C OLED/.test(by('I2C device scan').details) && /0x34 AXP2101/.test(by('I2C device scan').details), by('I2C device scan').details);
+  assert.strictEqual(by('SH1106 OLED').result, 'PASS');
+  assert.strictEqual(by('BME280 barometer').result, 'PASS');
+  assert.ok(/993\.19 hPa/.test(by('BME280 barometer').details));
+  assert.strictEqual(by('QMI8658 IMU (SPI)').result, 'FAIL');
+  assert.ok(/0x3E/.test(by('QMI8658 IMU (SPI)').details) && /issue #327/.test(by('QMI8658 IMU (SPI)').details));
+  assert.strictEqual(by('SX1262 LoRa').result, 'PASS');
+  assert.ok(/TX 10/.test(by('SX1262 LoRa').details), by('SX1262 LoRa').details);
+  assert.strictEqual(by('GNSS (GPIO 8/9)').result, 'WARN');
+  assert.strictEqual(by('Encoder (GPIO2 / GPIO48)').result, 'WARN');
+  assert.strictEqual(by('Motor driver DRV8838').result, 'INFO');
+  assert.strictEqual(r.length, 9);
+});
+test('healthy synthetic output passes everything that can pass', () => {
+  const txt = [
+    'PMU OK id=0x4A VBAT 3.987V VBUS 5.091V VSYS 5.093V SOC 78/78% batt=1 vbus=1 T 24.5C',
+    'OLED OK @0x3C  BME OK @0x77  IMU(QMI8658 SPI cs34) OK whoami=0x05  MPU no',
+    'LORA OK  init=0  tx=42  txerr=0  rx=3  rssi_last=-72.0 snr=9.0',
+    'I2C scan (peripheral bus 17/18):\n  0x3C OLED\n  0x77 BME/BMP\nI2C scan (PMU bus 42/41):\n  0x34 AXP2101',
+    'IMU OK accelZ 0.012 g (bias x0.000 y0.000 z0.000)\nIMU raw: x 0.010 y -0.020 z 1.012 g',
+    'BARO OK P 1013.10 hPa T 21.50 C alt 1.26 m (pad 1013.25 hPa)',
+    '[ENC] count=132 rpm=45.00 dir=1 cpr=528.0 ok=1 pins=A:2,B:3'
+  ].join('\n');
+  const g = P.newGpsState(); P.parseGpsSentence('$GNGGA,120000,4807.038,N,01131.000,E,1,09,0.9,430.0,M,46.9,M,,*47', g);
+  const r = P.evaluateDiagnostics(txt, g);
+  const by = n => r.find(x => x.check === n);
+  for (const n of ['AXP2101 PMU', 'I2C device scan', 'SH1106 OLED', 'BME280 barometer', 'QMI8658 IMU (SPI)', 'SX1262 LoRa', 'GNSS (GPIO 8/9)', 'Encoder (GPIO2 / GPIO48)']) {
+    assert.strictEqual(by(n).result, 'PASS', n + ': ' + by(n).details);
+  }
+  assert.ok(/battery 3\.987 V, SOC 78%/.test(by('AXP2101 PMU').details), by('AXP2101 PMU').details);
+  assert.ok(/raw x\/y\/z 0\.010 \/ -0\.020 \/ 1\.012 g/.test(by('QMI8658 IMU (SPI)').details), by('QMI8658 IMU (SPI)').details);
+  assert.ok(/FIX \(1\)/.test(by('GNSS (GPIO 8/9)').details));
+});
+test('missing device output fails gracefully', () => {
+  const r = P.evaluateDiagnostics('', P.newGpsState());
+  assert.ok(r.every(x => x.result === 'FAIL' || x.result === 'WARN' || x.result === 'INFO'));
+  assert.strictEqual(r.find(x => x.check === 'AXP2101 PMU').result, 'FAIL');
+  assert.strictEqual(r.find(x => x.check === 'SX1262 LoRa').result, 'FAIL');
+  assert.strictEqual(r.find(x => x.check === 'GNSS (GPIO 8/9)').result, 'WARN');
+});
+
+console.log('encoder accuracy math');
+const rows = (fwd, rev) => {
+  const out = [];
+  fwd.forEach((c, i) => out.push({ dir: 'fwd', trial: i + 1, counts: c, rpm: c / 4, ok: c !== 0 }));
+  rev.forEach((c, i) => out.push({ dir: 'rev', trial: i + 1, counts: c, rpm: c / 4, ok: c !== 0 }));
+  return out;
+};
+test('no pulses => FAIL', () => {
+  const s = P.summarizeEncoder(rows([0, 0, 0], [0, 0, 0]), 528);
+  assert.strictEqual(s.verdict, 'FAIL'); assert.strictEqual(s.pulses, 0);
+});
+test('repeatable forward + matching reverse => PASS', () => {
+  const r = rows([528, 530, 526], [-524, -528, -526]);
+  const s = P.summarizeEncoder(r, 528);
+  assert.strictEqual(s.verdict, 'PASS', s.message);
+  assert.ok(Math.abs(s.mean - 528) < 1e-9); assert.ok(Math.abs(s.meanRevs - 1) < 1e-9);
+  assert.ok(Math.abs(s.sd - 2) < 1e-9); assert.ok(s.spread < 1); assert.ok(Math.abs(s.ratio - 1) < 0.02);
+  assert.ok(Math.abs(P.encoderRowDeviation(r[0], s)) < 1e-9); assert.strictEqual(P.encoderRowDeviation(r[3], s), null);
+});
+test('wildly varying counts => WARN', () => {
+  const s = P.summarizeEncoder(rows([400, 528, 650], []), 528);
+  assert.strictEqual(s.verdict, 'WARN'); assert.ok(s.spread > 40, 'spread=' + s.spread);
+});
+test('asymmetric reverse count => WARN mentioning ratio', () => {
+  const s = P.summarizeEncoder(rows([528, 528, 528], [-330, -326, -332]), 528);
+  assert.strictEqual(s.verdict, 'WARN'); assert.ok(/reverse pass differs/.test(s.message), s.message);
+  assert.ok(Math.abs(s.ratio - 330 / 528) < 0.02);
+});
+test('single trial and missing replies are safe', () => {
+  const s1 = P.summarizeEncoder([{ dir: 'fwd', trial: 1, counts: 512, rpm: 30, ok: true }], 512);
+  assert.strictEqual(s1.verdict, 'PASS'); assert.strictEqual(s1.spread, 0); assert.strictEqual(s1.meanRevs, 1);
+  const s2 = P.summarizeEncoder([{ dir: 'fwd', trial: 1, counts: null, rpm: 0, ok: false }, { dir: 'fwd', trial: 2, counts: 528, rpm: 20, ok: true }], 528);
+  assert.strictEqual(s2.verdict, 'PASS'); assert.strictEqual(s2.refCount, 1);
+  const s3 = P.summarizeEncoder([], 0); assert.strictEqual(s3.verdict, 'FAIL'); assert.strictEqual(s3.cpr, 528);
+});
+test('encoder CSV contains summary, every row and verdict', () => {
+  const r = rows([528, 530, 526], [-524, -528, -526]); const s = P.summarizeEncoder(r, 528);
+  const csv = P.buildEncoderCsv(r, s, { pwm: 160, dur: 800, trials: 3, cpr: 528 });
+  const lines = csv.trim().split('\n');
+  assert.ok(lines[0].indexOf('# T-Beam Supreme') === 0);
+  assert.ok(lines[2].indexOf('160,800,3,528,528.00') === 0, lines[2]);
+  assert.ok(csv.indexOf('fwd,1,528,1.000') > 0); assert.ok(csv.indexOf('rev,1,-524,-0.992') > 0);
+  assert.ok(csv.indexOf('# verdict: ' + s.message) > 0);
+});
+test('encoder reply parsing', () => {
+  const r = P.parseEncoderReply('[ENC] count=-132 rpm=45.10 dir=-1 cpr=528.0 ok=1 pins=A:2,B:3');
+  assert.deepStrictEqual(r, { counts: -132, rpm: 45.1, dir: -1, cpr: 528, ok: true });
+  assert.strictEqual(P.parseEncoderReply('none'), null);
+});
+
+console.log('demo mission');
+test('demo mission flies the full state sequence and repeats', () => {
+  const D = P.createDemoMission(); const seq = []; let maxAlt = 0, bad = 0;
+  for (let i = 0; i < 420; i++) {
+    const f = P.stepDemoMission(D, 0.1);
+    assert.strictEqual(f.length, 24); assert.strictEqual(f[0], '$FC'); assert.strictEqual(f[2], 'SIM');
+    if (f.some(x => typeof x === 'string' && /NaN|undefined/.test(x))) bad++;
+    if (seq[seq.length - 1] !== f[1]) seq.push(f[1]);
+    if (Number(f[4]) > maxAlt) maxAlt = Number(f[4]);
+  }
+  assert.strictEqual(bad, 0);
+  for (const st of ['ARMED', 'BURN', 'COAST', 'DESCENT', 'LANDED']) assert.ok(seq.indexOf(st) >= 0, 'missing ' + st + ' in ' + seq.join('>'));
+  assert.ok(maxAlt > 120 && maxAlt < 145, 'maxAlt=' + maxAlt);
+  assert.ok(seq.indexOf('ARMED', 1) > seq.indexOf('LANDED'), 'mission should restart after landing: ' + seq.join('>'));
+  const iLanded = seq.indexOf('LANDED'), iBurn = seq.indexOf('BURN'), iCoast = seq.indexOf('COAST'), iDesc = seq.indexOf('DESCENT');
+  assert.ok(iBurn >= 0 && iBurn < iCoast && iCoast < iDesc && iDesc < iLanded, 'order: ' + seq.join('>'));
+  assert.strictEqual(seq[0], 'ARMED');
+});
+test('demo telemetry parses cleanly through parseFcFields', () => {
+  const D = P.createDemoMission(); let prev = null, count = 0;
+  for (let i = 0; i < 120; i++) {
+    const f = P.stepDemoMission(D, 0.1);
+    const t = P.parseFcFields(f, 'USB', 0, 0, prev);
+    assert.ok(t, 'parse failed at step ' + i + ': ' + f.join(','));
+    prev = t; count++;
+  }
+  assert.strictEqual(count, 120);
+});
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

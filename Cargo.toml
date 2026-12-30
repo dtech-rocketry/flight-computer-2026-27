@@ -8,6 +8,10 @@ version      = "0.1.0"
 name = "flight-computer-2026-27"
 path = "./src/bin/main.rs"
 
+[[bin]]
+name = "minimal"
+path = "./src/bin/minimal.rs"
+
 [dependencies]
 esp-hal = { version = "~1.2.2", features = ["esp32s3", "log-04", "unstable"] }
 
