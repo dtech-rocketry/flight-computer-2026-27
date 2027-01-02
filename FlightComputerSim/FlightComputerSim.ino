@@ -76,6 +76,8 @@
 #include <Adafruit_SH110X.h>
 #include <RadioLib.h>
 #include "PadRadio.h"
+#include "FastWire.h"
+#include "Recorder.h"
 
 /* ---------------------------------------------------------------------
  * PIN MAP - from the Rust firmware pin map + user-confirmed motor wiring
@@ -1101,7 +1103,7 @@ void sendTelemetry(bool force = false) {
   snprintf(buf, sizeof(buf),
            "FC,%s,%s,%.2f,%.1f,%.1f,%.2f,%.2f,%d,%lu,"
            "%.1f,%.2f,%.2f,%u,%u,%u,%.7f,%.7f,%.1f,%.2f,%u,%u,%u,%u,%ld,%u,"
-           "%.1f,%.1f,%.1f",
+           "%.1f,%.1f,%.1f,fc-2",
            STATE_NAME[flight.state], sim.active ? "SIM" : "LIVE",
            accelOut, altOut, peakOut,
            pmuOk ? pwr.vbat : 0.0f, pmuOk ? pwr.vbus : 0.0f,
@@ -1146,30 +1148,19 @@ void sendFastTelemetry() {
   if ((int32_t)(now - fastNextMs) < 0) return;
   if (fastNextMs == 0 || (int32_t)(now - fastNextMs) > (int32_t)(fastRateMs * 2)) fastNextMs = now;
   fastNextMs += fastRateMs;
-  uint8_t f[22];
-  f[0] = 0xFA; f[1] = 0x58;
-  f[2] = (uint8_t)flight.state;
-  f[3] = now & 0xFF; f[4] = (now >> 8) & 0xFF; f[5] = (now >> 16) & 0xFF; f[6] = (now >> 24) & 0xFF;
+  uint8_t f[FAST_SIZE];
   float altFromPad = padDistM();   // baro distance from the zero point
   int16_t alt_dm = (int16_t)constrain((long)lroundf(altFromPad * 10.0f), -32768L, 32767L);
   float peakM = padPeakM();
   int16_t pk_dm  = (int16_t)constrain((long)lroundf(peakM * 10.0f), -32768L, 32767L);
   float accOut = (liveAccelValid && !sim.active) ? liveAccelG : flight.accelGup;
   int16_t acc_mg = (int16_t)constrain((long)lroundf(accOut * 1000.0f), -32768L, 32767L);
-  f[7] = alt_dm & 0xFF; f[8] = (alt_dm >> 8) & 0xFF;
-  f[9] = pk_dm & 0xFF; f[10] = (pk_dm >> 8) & 0xFF;
-  f[11] = acc_mg & 0xFF; f[12] = (acc_mg >> 8) & 0xFF;
-  // Fast v2. Angles cover +/-180 degrees without int8 rollover.
   const float angles[] = {attRollDeg - attRollTrim, attPitchDeg - attPitchTrim, attYawDeg};
-  for (int i = 0; i < 3; ++i) {
-    uint16_t tenths = (int16_t)lroundf(wrapDeg(angles[i]) * 10.0f);
-    f[13 + 2*i] = tenths & 255;
-    f[14 + 2*i] = tenths >> 8;
-  }
-  f[19] = ((imuOk || mpuOk) ? 1 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 16 : 0)
+  auto tenths = [](float angle) { return (int16_t)lroundf(wrapDeg(angle)*10.0f); };
+  uint8_t flags = ((imuOk || mpuOk) ? 1 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 16 : 0)
         | (flight.state == ST_IDLE ? 32 : 0) | (sim.active ? 64 : 0);
-  f[20] = fastCount & 255;
-  f[21] = (fastCount >> 8) & 255;
+  packFast(f, flight.state, now, alt_dm, pk_dm, acc_mg, tenths(angles[0]),
+           tenths(angles[1]), tenths(angles[2]), flags, fastCount);
   if (loraSendBinary(f, sizeof(f)) == RADIOLIB_ERR_NONE) fastCount++;
 }
 
@@ -1256,7 +1247,10 @@ void processLine(char *s) {
   strncpy(cmd, t, sizeof(cmd) - 1);
   while ((t = strtok(NULL, " \t,")) && argc < 6) argv[argc++] = t;
 
-  if (!strcasecmp(cmd, "help")) printHelp();
+  if (!strcasecmp(cmd, "log") && flight.state == ST_IDLE && !motorRunning && !motorAuto) {
+    Recorder::inspect(argc ? argv[0] : "");
+  }
+  else if (!strcasecmp(cmd, "help")) printHelp();
   else if (!strcasecmp(cmd, "status")) printStatus();
   else if (!strcasecmp(cmd, "scan")) printI2cScan();
   else if (!strcasecmp(cmd, "onboard")) dumpOnboard();
@@ -1543,6 +1537,7 @@ void setup() {
   GPS.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 #endif
 
+  Recorder::begin();
   flight.stateSince = millis();
   pmuPoll();                       // fresh battery/rail values for the first telemetry packet
   envPoll();                       // fresh BME280 temp / pressure / baro altitude
@@ -1611,6 +1606,13 @@ void loop() {
   gpsPump();
   envPoll();
   attitudeUpdate();
+#ifdef DARC_RECORDER
+  if (!sim.active && !bypassOn) {
+    Recorder::sample(millis(), flight.state, padDistM(), padPeakM(), liveAccelG,
+                     wrapDeg(attRollDeg-attRollTrim), wrapDeg(attPitchDeg-attPitchTrim),
+                     wrapDeg(attYawDeg), encCount);
+  }
+#endif
   if (!pollPadRadio()) {
     sendTelemetry();
     sendFastTelemetry();

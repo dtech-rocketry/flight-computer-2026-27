@@ -9,3 +9,4 @@ flight.bin
 .DS_Store
 
 /FlightComputerSim/PadKey.h
+FlightComputerSim/EnableRecorder.h

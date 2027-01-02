@@ -12,4 +12,12 @@ jobs:
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.2.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli lib install RadioLib@8.0.0 "Adafruit SH110X"
+          test ! -e FlightComputerSim/PadKey.h
+          arduino-cli compile --output-dir build --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app FlightComputerSim
+          touch FlightComputerSim/EnableRecorder.h
           arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app FlightComputerSim
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flight-computer-unpaired-${{ github.sha }}
+          path: build/*.bin
+          if-no-files-found: error

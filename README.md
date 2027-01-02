@@ -43,3 +43,26 @@ The ground station needs no key. Verify on an inert assembly with the motor
 disconnected. Only use live IDLE, with motor automation disabled. The combined
 operation checks motion before recalibrating. Check actual readback on all axes
 and altitude. A timeout leaves the outcome unknown. Bench validation is pending.
+
+## Optional bench recorder
+
+Recorder support defaults off. To compile it locally, create an empty
+FlightComputerSim/EnableRecorder.h and rebuild. Remove the header to
+disable it. CI checks both builds and packages only the unpaired default.
+The generated FastWire.h comes from telemetry-protocol.
+
+With the feature enabled, the sketch attempts to mount an existing LittleFS
+partition without formatting. Check the partition layout and available space
+before bench use. In idle with motor and automation off, send `log` over
+the local serial console to inspect status and file names. Send `log 1`
+to print flight-1.csv and save the lines between the CSV markers. This
+interface has no erase or remote download command.
+
+The worker records live ARMED through LANDED samples at a nominal 10 Hz
+plus state changes. It skips simulation and bypass, retains previous files
+and stops writing after a detected write error. The dropped counter is
+cumulative since boot. Queueing separates writes from the control loop,
+but internal flash operations can still stall execution. A power loss can
+truncate the final records. Verify timing under sustained writes, recovery
+after interruption and behavior on a full partition before considering
+use outside a bench setup. Do not enable on an unverified flight build.
