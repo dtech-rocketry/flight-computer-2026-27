@@ -66,3 +66,11 @@ but internal flash operations can still stall execution. A power loss can
 truncate the final records. Verify timing under sustained writes, recovery
 after interruption and behavior on a full partition before considering
 use outside a bench setup. Do not enable on an unverified flight build.
+
+## Build identification and synthetic telemetry
+
+Both sensor bypass and simulation now set the synthetic marker on fast
+and slow telemetry, including the local USB status line. The optional field
+after fc-2 carries a twelve-character source commit ID in CI. Local builds
+report local unless BuildId.h defines DARC_BUILD_ID as a quoted string.
+This is a diagnostic field. The marker does not authenticate a sender.

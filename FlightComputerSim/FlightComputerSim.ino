@@ -77,6 +77,12 @@
 #include <RadioLib.h>
 #include "PadRadio.h"
 #include "FastWire.h"
+#if __has_include("BuildId.h")
+#include "BuildId.h"
+#endif
+#ifndef DARC_BUILD_ID
+#define DARC_BUILD_ID "local"
+#endif
 #include "Recorder.h"
 
 /* ---------------------------------------------------------------------
@@ -1103,8 +1109,8 @@ void sendTelemetry(bool force = false) {
   snprintf(buf, sizeof(buf),
            "FC,%s,%s,%.2f,%.1f,%.1f,%.2f,%.2f,%d,%lu,"
            "%.1f,%.2f,%.2f,%u,%u,%u,%.7f,%.7f,%.1f,%.2f,%u,%u,%u,%u,%ld,%u,"
-           "%.1f,%.1f,%.1f,fc-2",
-           STATE_NAME[flight.state], sim.active ? "SIM" : "LIVE",
+           "%.1f,%.1f,%.1f,fc-2," DARC_BUILD_ID,
+           STATE_NAME[flight.state], (sim.active || bypassOn) ? "SIM" : "LIVE",
            accelOut, altOut, peakOut,
            pmuOk ? pwr.vbat : 0.0f, pmuOk ? pwr.vbus : 0.0f,
            pmuOk ? pwr.soc : -1, (unsigned long)(now / 1000),
@@ -1120,7 +1126,7 @@ void sendTelemetry(bool force = false) {
   // 10 uptime_ms, 11 imuOk, 12 bmeOk, 13 loraOk, 14 tx, 15 txerr, 16 rx,
   // 17 rssi, 18 snr, 19 state_ms, 20 debounce, 21 enc_count, 22 enc_rpm, 23 motorOn
   Serial.printf("$FC,%s,%s,%.2f,%.1f,%.1f,%.2f,%.2f,%.2f,%d,%lu,%d,%d,%d,%lu,%lu,%lu,%.1f,%.1f,%u,%u,%ld,%.2f,%d\n",
-                STATE_NAME[flight.state], sim.active ? "SIM" : "LIVE",
+                STATE_NAME[flight.state], (sim.active || bypassOn) ? "SIM" : "LIVE",
                 accelOut, altOut, peakOut,
                 pmuOk ? pwr.vbat : 0.0f, pmuOk ? pwr.vbus : 0.0f, pmuOk ? pwr.vsys : 0.0f,
                 pmuOk ? pwr.soc : -1, (unsigned long)now,
@@ -1158,7 +1164,7 @@ void sendFastTelemetry() {
   const float angles[] = {attRollDeg - attRollTrim, attPitchDeg - attPitchTrim, attYawDeg};
   auto tenths = [](float angle) { return (int16_t)lroundf(wrapDeg(angle)*10.0f); };
   uint8_t flags = ((imuOk || mpuOk) ? 1 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 16 : 0)
-        | (flight.state == ST_IDLE ? 32 : 0) | (sim.active ? 64 : 0);
+        | (flight.state == ST_IDLE ? 32 : 0) | ((sim.active || bypassOn) ? 64 : 0);
   packFast(f, flight.state, now, alt_dm, pk_dm, acc_mg, tenths(angles[0]),
            tenths(angles[1]), tenths(angles[2]), flags, fastCount);
   if (loraSendBinary(f, sizeof(f)) == RADIOLIB_ERR_NONE) fastCount++;

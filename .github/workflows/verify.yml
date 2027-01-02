@@ -12,6 +12,7 @@ jobs:
           arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core install esp32:esp32@3.2.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli lib install RadioLib@8.0.0 "Adafruit SH110X"
+          printf '#define DARC_BUILD_ID "%s"\n' "${GITHUB_SHA:0:12}" > FlightComputerSim/BuildId.h
           test ! -e FlightComputerSim/PadKey.h
           arduino-cli compile --output-dir build --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,PartitionScheme=huge_app FlightComputerSim
           touch FlightComputerSim/EnableRecorder.h

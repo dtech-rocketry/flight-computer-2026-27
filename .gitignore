@@ -10,3 +10,4 @@ flight.bin
 
 /FlightComputerSim/PadKey.h
 FlightComputerSim/EnableRecorder.h
+FlightComputerSim/BuildId.h
