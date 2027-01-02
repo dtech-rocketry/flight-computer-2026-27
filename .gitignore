@@ -7,3 +7,5 @@ sdkconfig.old
 *.bin
 flight.bin
 .DS_Store
+
+/FlightComputerSim/PadKey.h

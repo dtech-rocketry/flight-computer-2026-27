@@ -75,6 +75,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
 #include <RadioLib.h>
+#include "PadRadio.h"
 
 /* ---------------------------------------------------------------------
  * PIN MAP - from the Rust firmware pin map + user-confirmed motor wiring
@@ -654,6 +655,7 @@ void loraPollRx() {
   if (len > sizeof(loraRxBuf)) len = sizeof(loraRxBuf);
   int st = radio.readData(loraRxBuf, len);
   if (st == RADIOLIB_ERR_NONE) {
+    PadRadio::receive(loraRxBuf, len);
     lastRxRssi = radio.getRSSI(); lastRxSnr = radio.getSNR();
     size_t n = min(len, sizeof(lastRxText) - 1);
     memcpy(lastRxText, loraRxBuf, n); lastRxText[n] = 0;
@@ -958,7 +960,8 @@ void envPoll() {
 //    resting "up" vector (vertical axis for accel projection)
 //  - re-zeros the barometric altitude at the current pressure -> distance from pad
 //  - re-trims roll/pitch/yaw so the current pose reads 0,0,0
-void calibrateAll() {
+bool calibrateAll() {
+  bool imuDone = false, baroDone = false;
   Serial.println(F("[CAL] start: keep the board still (pad pose = 0,0,0)"));
   if (imuOk) {
     float ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0; int k = 0;
@@ -969,6 +972,7 @@ void calibrateAll() {
     }
     if (k > 10) {
       ax /= k; ay /= k; az /= k; gx /= k; gy /= k; gz /= k;
+      imuDone = true;
       gyroBiasX = gx; gyroBiasY = gy; gyroBiasZ = gz;
       imu.offX = imu.offY = imu.offZ = 0.0f;
       float n = sqrtf(ax * ax + ay * ay + az * az);
@@ -979,19 +983,21 @@ void calibrateAll() {
     } else Serial.println(F("[CAL] IMU: no data"));
   } else Serial.println(F("[CAL] IMU: not available"));
   if (imu.upValid) {  // up vector / trims measured once more on the clean sample
-    imuCalibrateUp();
-  }
+    imuDone = imuCalibrateUp() && imuDone;
+  } else imuDone = false;
   attLastMs = 0; attRollDeg = attPitchDeg = attYawDeg = 0; attRollTrim = attPitchTrim = 0;
   if (bmeOk && bme.ok) {
     float s = 0; int kb = 0;
     for (int i = 0; i < 20; i++) { bmeTempC01(); float p = bmePressHpa(); if (!isnan(p) && p > 100.0f && p < 1200.0f) { s += p; kb++; } delay(5); }
     if (kb) {
+      baroDone = true;
       padPressureHpa = s / kb;
       envLastMs = 0; envPoll();
       Serial.printf("[CAL] BARO: pad pressure %.2f hPa -> distance from pad = 0.0 m\n", padPressureHpa);
     } else Serial.println(F("[CAL] BARO: no valid pressure samples"));
   } else Serial.println(F("[CAL] BARO: not available"));
-  Serial.println(F("[CAL] done: gyro bias + up vector + attitude trim + baro pad zero applied"));
+  Serial.println(imuDone && baroDone ? F("[CAL] done: calibration applied") : F("[CAL] failed: incomplete"));
+  return imuDone && baroDone;
 }
 
 bool readAccel(float &gUp) {
@@ -1127,12 +1133,8 @@ void sendTelemetry(bool force = false) {
 }
 
 /* ------------------- high-rate compact binary telemetry ------------------- */
-// 17-byte frame (little-endian), sent at fastRateMs (default 20 ms = 50 Hz):
-//   [0]=0xFA [1]=0x57 [2]=state [3..6]=uptime_ms u32
-//   [7..8]=alt_dm i16 (distance from pad, 0.1 m)   [9..10]=peak_dm i16 (0.1 m)
-//   [11..12]=accel_mg i16 (0.001 g, gravity removed)
-//   [13]=roll i8 deg  [14]=pitch i8 deg  [15]=yaw i8 deg
-//   [16]=flags: bit0 imu_ok, bits1-2 gps_fix, bit4 lora_ok, bit5 idle
+// Fast v2: FA 58, state, uptime_ms, alt_dm, peak_dm, accel_mg,
+// signed XYZ angles in tenths of a degree, flags, sequence (LE, 22 bytes).
 bool fastOn = true;
 bool gpsLog = false;                 // `gpslog on|off`: echo raw NMEA to USB serial
 uint32_t fastRateMs = 20, fastNextMs = 0, fastCount = 0;
@@ -1144,8 +1146,8 @@ void sendFastTelemetry() {
   if ((int32_t)(now - fastNextMs) < 0) return;
   if (fastNextMs == 0 || (int32_t)(now - fastNextMs) > (int32_t)(fastRateMs * 2)) fastNextMs = now;
   fastNextMs += fastRateMs;
-  uint8_t f[17];
-  f[0] = 0xFA; f[1] = 0x57;
+  uint8_t f[22];
+  f[0] = 0xFA; f[1] = 0x58;
   f[2] = (uint8_t)flight.state;
   f[3] = now & 0xFF; f[4] = (now >> 8) & 0xFF; f[5] = (now >> 16) & 0xFF; f[6] = (now >> 24) & 0xFF;
   float altFromPad = padDistM();   // baro distance from the zero point
@@ -1157,10 +1159,17 @@ void sendFastTelemetry() {
   f[7] = alt_dm & 0xFF; f[8] = (alt_dm >> 8) & 0xFF;
   f[9] = pk_dm & 0xFF; f[10] = (pk_dm >> 8) & 0xFF;
   f[11] = acc_mg & 0xFF; f[12] = (acc_mg >> 8) & 0xFF;
-  f[13] = (uint8_t)(int8_t)lroundf(wrapDeg(attRollDeg - attRollTrim));
-  f[14] = (uint8_t)(int8_t)lroundf(wrapDeg(attPitchDeg - attPitchTrim));
-  f[15] = (uint8_t)(int8_t)lroundf(wrapDeg(attYawDeg));
-  f[16] = ((imuOk || mpuOk) ? 0x01 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 0x10 : 0) | (flight.state == ST_IDLE ? 0x20 : 0);
+  // Fast v2. Angles cover +/-180 degrees without int8 rollover.
+  const float angles[] = {attRollDeg - attRollTrim, attPitchDeg - attPitchTrim, attYawDeg};
+  for (int i = 0; i < 3; ++i) {
+    uint16_t tenths = (int16_t)lroundf(wrapDeg(angles[i]) * 10.0f);
+    f[13 + 2*i] = tenths & 255;
+    f[14 + 2*i] = tenths >> 8;
+  }
+  f[19] = ((imuOk || mpuOk) ? 1 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 16 : 0)
+        | (flight.state == ST_IDLE ? 32 : 0) | (sim.active ? 64 : 0);
+  f[20] = fastCount & 255;
+  f[21] = (fastCount >> 8) & 255;
   if (loraSendBinary(f, sizeof(f)) == RADIOLIB_ERR_NONE) fastCount++;
 }
 
@@ -1455,7 +1464,59 @@ void gpsPump() {
 }
 
 /* ---------------------------- setup / loop ---------------------------- */
+bool padEligible() {
+  return flight.state == ST_IDLE && !sim.active && !bypassOn && !motorRunning &&
+         !motorAuto && imuOk && bmeOk && bme.ok && loraOk;
+}
+
+bool padStill() {
+  for (int i=0; i<24; ++i) {
+    float x,y,z,p,q,r;
+    if (!imuReadAccelRaw(x,y,z) || !imuReadGyroRaw(p,q,r)) return false;
+    float g=sqrtf(x*x+y*y+z*z);
+    if (!(g>0.9f && g<1.1f && fabsf(p)<3 && fabsf(q)<3 && fabsf(r)<3)) return false;
+    delay(5);
+  }
+  return true;
+}
+
+// A short receive slot exists only on a provisioned idle vehicle. The ground
+// station responds to the preceding beacon during this one.
+bool pollPadRadio() {
+  using namespace PadRadio;
+  if (!enabled) return false;
+  if (!padEligible()) {
+    listening=false;
+    previous[0]=current[0]=request[0]=0;
+    return false;
+  }
+  uint32_t age=millis()-lastBeacon;
+  if (request[0]) {
+    listening=false;
+    char reply[54];
+    char result='M';
+    if (age<100 && padStill() && padEligible()) result=calibrateAll()?'Y':'F';
+    snprintf(reply,sizeof(reply),"DZ1A%s%c",request,result);
+    request[0]=0;
+    if (tag(reply,21,reply+21)) loraSendText(reply);
+    return true;
+  }
+  if (age<55 && listening) return true;
+  listening=false;
+  if (age<1200) return false;
+  if (age>2000) current[0]=0;
+  memcpy(previous,current,17);
+  uint8_t nonce[8]; esp_fill_random(nonce,sizeof(nonce));
+  for (int i=0;i<8;++i) snprintf(current+2*i,3,"%02x",nonce[i]);
+  char beacon[53];
+  snprintf(beacon,sizeof(beacon),"DZ1B%s",current);
+  listening=tag(beacon,20,beacon+20) && loraSendText(beacon)==RADIOLIB_ERR_NONE;
+  lastBeacon=millis();
+  return listening;
+}
+
 void setup() {
+  PadRadio::initialize();
   motorSafeInit();                 // FIRST: motor stays off through boot (nSLEEP low, EN low)
   Serial.begin(115200);
   // Never let USB-CDC debug prints stall the flight loop when no PC is reading
@@ -1550,8 +1611,10 @@ void loop() {
   gpsPump();
   envPoll();
   attitudeUpdate();
-  sendTelemetry();
-  sendFastTelemetry();
+  if (!pollPadRadio()) {
+    sendTelemetry();
+    sendFastTelemetry();
+  }
   // 2 Hz housekeeping: OLED refresh + PMU (I2C) polling. Keeping pmuPoll out
   // of the hot path cuts ~3-5 ms of I2C from every flight-loop iteration.
   if (now - displayMs >= 500) {
