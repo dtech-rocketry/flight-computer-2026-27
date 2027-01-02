@@ -75,6 +75,15 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
 #include <RadioLib.h>
+#include "PadRadio.h"
+#include "FastWire.h"
+#if __has_include("BuildId.h")
+#include "BuildId.h"
+#endif
+#ifndef DARC_BUILD_ID
+#define DARC_BUILD_ID "local"
+#endif
+#include "Recorder.h"
 
 /* ---------------------------------------------------------------------
  * PIN MAP - from the Rust firmware pin map + user-confirmed motor wiring
@@ -141,51 +150,7 @@
 #define MOTOR_TIMEOUT_DEFAULT 1500
 
 /* -------------------------- flight FSM ---------------------------- */
-enum FlightState : uint8_t { ST_IDLE, ST_ARMED, ST_BURN, ST_COAST, ST_DESCENT, ST_LANDED, ST_COUNT };
-const char *STATE_NAME[ST_COUNT] = { "IDLE", "ARMED", "BURN", "COAST", "DESCENT", "LANDED" };
-
-struct Thresholds {
-  float burnG      = 2.0f;   // armed -> burn: vertical accel (g, 1g removed) > this
-  float coastG     = 0.5f;   // burn -> coast: accel < this
-  float apogeeDrop = 1.0f;   // coast -> descent: alt < peak - this (m)
-  float landG      = 0.2f;   // descent -> landed: |accel| < this (g)
-  float landAlt    = 2.0f;   // descent -> landed: alt < this (m)
-  uint8_t debounce = 5;      // consecutive qualifying samples
-};
-Thresholds thr;
-
-struct SensorSample {
-  float accelGup;  // vertical accel, specific force minus gravity (g)
-  float altM;      // altitude above pad (m)
-  bool valid;
-};
-
-struct Flight {
-  FlightState state = ST_IDLE;
-  uint8_t count = 0;
-  float peakAlt = 0;
-  float accelGup = 0, altM = 0;
-  uint32_t stateSince = 0;
-  uint32_t transitions = 0;
-  void reset() { state = ST_IDLE; count = 0; peakAlt = 0; accelGup = 0; altM = 0; stateSince = millis(); }
-  void set(FlightState s) { if (s != state) { state = s; stateSince = millis(); transitions++; } count = 0; }
-  // mirrors src/flight.rs logic
-  void update(const SensorSample &s) {
-    accelGup = s.accelGup; altM = s.altM;
-    if (state == ST_COAST && s.altM > peakAlt) peakAlt = s.altM;
-    FlightState next = state; bool goal = false;
-    switch (state) {
-      case ST_ARMED:   goal = s.accelGup > thr.burnG;              next = ST_BURN; break;
-      case ST_BURN:    goal = s.accelGup < thr.coastG;             next = ST_COAST; break;
-      case ST_COAST:   if (s.altM > peakAlt) peakAlt = s.altM;
-                       goal = s.altM < peakAlt - thr.apogeeDrop;   next = ST_DESCENT; break;
-      case ST_DESCENT: goal = fabsf(s.accelGup) < thr.landG && s.altM < thr.landAlt; next = ST_LANDED; break;
-      default: break; // IDLE and LANDED hold
-    }
-    if (goal) { if (++count >= thr.debounce) set(next); }
-    else count = 0;
-  }
-};
+#include "FlightObserver.h"
 Flight flight;
 
 /* --------------------------- simulator ---------------------------- */
@@ -654,6 +619,7 @@ void loraPollRx() {
   if (len > sizeof(loraRxBuf)) len = sizeof(loraRxBuf);
   int st = radio.readData(loraRxBuf, len);
   if (st == RADIOLIB_ERR_NONE) {
+    PadRadio::receive(loraRxBuf, len);
     lastRxRssi = radio.getRSSI(); lastRxSnr = radio.getSNR();
     size_t n = min(len, sizeof(lastRxText) - 1);
     memcpy(lastRxText, loraRxBuf, n); lastRxText[n] = 0;
@@ -958,7 +924,8 @@ void envPoll() {
 //    resting "up" vector (vertical axis for accel projection)
 //  - re-zeros the barometric altitude at the current pressure -> distance from pad
 //  - re-trims roll/pitch/yaw so the current pose reads 0,0,0
-void calibrateAll() {
+bool calibrateAll() {
+  bool imuDone = false, baroDone = false;
   Serial.println(F("[CAL] start: keep the board still (pad pose = 0,0,0)"));
   if (imuOk) {
     float ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0; int k = 0;
@@ -969,6 +936,7 @@ void calibrateAll() {
     }
     if (k > 10) {
       ax /= k; ay /= k; az /= k; gx /= k; gy /= k; gz /= k;
+      imuDone = true;
       gyroBiasX = gx; gyroBiasY = gy; gyroBiasZ = gz;
       imu.offX = imu.offY = imu.offZ = 0.0f;
       float n = sqrtf(ax * ax + ay * ay + az * az);
@@ -979,19 +947,21 @@ void calibrateAll() {
     } else Serial.println(F("[CAL] IMU: no data"));
   } else Serial.println(F("[CAL] IMU: not available"));
   if (imu.upValid) {  // up vector / trims measured once more on the clean sample
-    imuCalibrateUp();
-  }
+    imuDone = imuCalibrateUp() && imuDone;
+  } else imuDone = false;
   attLastMs = 0; attRollDeg = attPitchDeg = attYawDeg = 0; attRollTrim = attPitchTrim = 0;
   if (bmeOk && bme.ok) {
     float s = 0; int kb = 0;
     for (int i = 0; i < 20; i++) { bmeTempC01(); float p = bmePressHpa(); if (!isnan(p) && p > 100.0f && p < 1200.0f) { s += p; kb++; } delay(5); }
     if (kb) {
+      baroDone = true;
       padPressureHpa = s / kb;
       envLastMs = 0; envPoll();
       Serial.printf("[CAL] BARO: pad pressure %.2f hPa -> distance from pad = 0.0 m\n", padPressureHpa);
     } else Serial.println(F("[CAL] BARO: no valid pressure samples"));
   } else Serial.println(F("[CAL] BARO: not available"));
-  Serial.println(F("[CAL] done: gyro bias + up vector + attitude trim + baro pad zero applied"));
+  Serial.println(imuDone && baroDone ? F("[CAL] done: calibration applied") : F("[CAL] failed: incomplete"));
+  return imuDone && baroDone;
 }
 
 bool readAccel(float &gUp) {
@@ -1095,8 +1065,8 @@ void sendTelemetry(bool force = false) {
   snprintf(buf, sizeof(buf),
            "FC,%s,%s,%.2f,%.1f,%.1f,%.2f,%.2f,%d,%lu,"
            "%.1f,%.2f,%.2f,%u,%u,%u,%.7f,%.7f,%.1f,%.2f,%u,%u,%u,%u,%ld,%u,"
-           "%.1f,%.1f,%.1f",
-           STATE_NAME[flight.state], sim.active ? "SIM" : "LIVE",
+           "%.1f,%.1f,%.1f,fc-2," DARC_BUILD_ID,
+           STATE_NAME[flight.state], (sim.active || bypassOn) ? "SIM" : "LIVE",
            accelOut, altOut, peakOut,
            pmuOk ? pwr.vbat : 0.0f, pmuOk ? pwr.vbus : 0.0f,
            pmuOk ? pwr.soc : -1, (unsigned long)(now / 1000),
@@ -1112,7 +1082,7 @@ void sendTelemetry(bool force = false) {
   // 10 uptime_ms, 11 imuOk, 12 bmeOk, 13 loraOk, 14 tx, 15 txerr, 16 rx,
   // 17 rssi, 18 snr, 19 state_ms, 20 debounce, 21 enc_count, 22 enc_rpm, 23 motorOn
   Serial.printf("$FC,%s,%s,%.2f,%.1f,%.1f,%.2f,%.2f,%.2f,%d,%lu,%d,%d,%d,%lu,%lu,%lu,%.1f,%.1f,%u,%u,%ld,%.2f,%d\n",
-                STATE_NAME[flight.state], sim.active ? "SIM" : "LIVE",
+                STATE_NAME[flight.state], (sim.active || bypassOn) ? "SIM" : "LIVE",
                 accelOut, altOut, peakOut,
                 pmuOk ? pwr.vbat : 0.0f, pmuOk ? pwr.vbus : 0.0f, pmuOk ? pwr.vsys : 0.0f,
                 pmuOk ? pwr.soc : -1, (unsigned long)now,
@@ -1127,12 +1097,8 @@ void sendTelemetry(bool force = false) {
 }
 
 /* ------------------- high-rate compact binary telemetry ------------------- */
-// 17-byte frame (little-endian), sent at fastRateMs (default 20 ms = 50 Hz):
-//   [0]=0xFA [1]=0x57 [2]=state [3..6]=uptime_ms u32
-//   [7..8]=alt_dm i16 (distance from pad, 0.1 m)   [9..10]=peak_dm i16 (0.1 m)
-//   [11..12]=accel_mg i16 (0.001 g, gravity removed)
-//   [13]=roll i8 deg  [14]=pitch i8 deg  [15]=yaw i8 deg
-//   [16]=flags: bit0 imu_ok, bits1-2 gps_fix, bit4 lora_ok, bit5 idle
+// Fast v2: FA 58, state, uptime_ms, alt_dm, peak_dm, accel_mg,
+// signed XYZ angles in tenths of a degree, flags, sequence (LE, 22 bytes).
 bool fastOn = true;
 bool gpsLog = false;                 // `gpslog on|off`: echo raw NMEA to USB serial
 uint32_t fastRateMs = 20, fastNextMs = 0, fastCount = 0;
@@ -1144,23 +1110,19 @@ void sendFastTelemetry() {
   if ((int32_t)(now - fastNextMs) < 0) return;
   if (fastNextMs == 0 || (int32_t)(now - fastNextMs) > (int32_t)(fastRateMs * 2)) fastNextMs = now;
   fastNextMs += fastRateMs;
-  uint8_t f[17];
-  f[0] = 0xFA; f[1] = 0x57;
-  f[2] = (uint8_t)flight.state;
-  f[3] = now & 0xFF; f[4] = (now >> 8) & 0xFF; f[5] = (now >> 16) & 0xFF; f[6] = (now >> 24) & 0xFF;
+  uint8_t f[FAST_SIZE];
   float altFromPad = padDistM();   // baro distance from the zero point
   int16_t alt_dm = (int16_t)constrain((long)lroundf(altFromPad * 10.0f), -32768L, 32767L);
   float peakM = padPeakM();
   int16_t pk_dm  = (int16_t)constrain((long)lroundf(peakM * 10.0f), -32768L, 32767L);
   float accOut = (liveAccelValid && !sim.active) ? liveAccelG : flight.accelGup;
   int16_t acc_mg = (int16_t)constrain((long)lroundf(accOut * 1000.0f), -32768L, 32767L);
-  f[7] = alt_dm & 0xFF; f[8] = (alt_dm >> 8) & 0xFF;
-  f[9] = pk_dm & 0xFF; f[10] = (pk_dm >> 8) & 0xFF;
-  f[11] = acc_mg & 0xFF; f[12] = (acc_mg >> 8) & 0xFF;
-  f[13] = (uint8_t)(int8_t)lroundf(wrapDeg(attRollDeg - attRollTrim));
-  f[14] = (uint8_t)(int8_t)lroundf(wrapDeg(attPitchDeg - attPitchTrim));
-  f[15] = (uint8_t)(int8_t)lroundf(wrapDeg(attYawDeg));
-  f[16] = ((imuOk || mpuOk) ? 0x01 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 0x10 : 0) | (flight.state == ST_IDLE ? 0x20 : 0);
+  const float angles[] = {attRollDeg - attRollTrim, attPitchDeg - attPitchTrim, attYawDeg};
+  auto tenths = [](float angle) { return (int16_t)lroundf(wrapDeg(angle)*10.0f); };
+  uint8_t flags = ((imuOk || mpuOk) ? 1 : 0) | ((gpsFix & 3) << 1) | (loraOk ? 16 : 0)
+        | (flight.state == ST_IDLE ? 32 : 0) | ((sim.active || bypassOn) ? 64 : 0);
+  packFast(f, flight.state, now, alt_dm, pk_dm, acc_mg, tenths(angles[0]),
+           tenths(angles[1]), tenths(angles[2]), flags, fastCount);
   if (loraSendBinary(f, sizeof(f)) == RADIOLIB_ERR_NONE) fastCount++;
 }
 
@@ -1247,7 +1209,10 @@ void processLine(char *s) {
   strncpy(cmd, t, sizeof(cmd) - 1);
   while ((t = strtok(NULL, " \t,")) && argc < 6) argv[argc++] = t;
 
-  if (!strcasecmp(cmd, "help")) printHelp();
+  if (!strcasecmp(cmd, "log") && flight.state == ST_IDLE && !motorRunning && !motorAuto) {
+    Recorder::inspect(argc ? argv[0] : "");
+  }
+  else if (!strcasecmp(cmd, "help")) printHelp();
   else if (!strcasecmp(cmd, "status")) printStatus();
   else if (!strcasecmp(cmd, "scan")) printI2cScan();
   else if (!strcasecmp(cmd, "onboard")) dumpOnboard();
@@ -1455,7 +1420,59 @@ void gpsPump() {
 }
 
 /* ---------------------------- setup / loop ---------------------------- */
+bool padEligible() {
+  return flight.state == ST_IDLE && !sim.active && !bypassOn && !motorRunning &&
+         !motorAuto && imuOk && bmeOk && bme.ok && loraOk;
+}
+
+bool padStill() {
+  for (int i=0; i<24; ++i) {
+    float x,y,z,p,q,r;
+    if (!imuReadAccelRaw(x,y,z) || !imuReadGyroRaw(p,q,r)) return false;
+    float g=sqrtf(x*x+y*y+z*z);
+    if (!(g>0.9f && g<1.1f && fabsf(p)<3 && fabsf(q)<3 && fabsf(r)<3)) return false;
+    delay(5);
+  }
+  return true;
+}
+
+// A short receive slot exists only on a provisioned idle vehicle. The ground
+// station responds to the preceding beacon during this one.
+bool pollPadRadio() {
+  using namespace PadRadio;
+  if (!enabled) return false;
+  if (!padEligible()) {
+    listening=false;
+    previous[0]=current[0]=request[0]=0;
+    return false;
+  }
+  uint32_t age=millis()-lastBeacon;
+  if (request[0]) {
+    listening=false;
+    char reply[54];
+    char result='M';
+    if (age<100 && padStill() && padEligible()) result=calibrateAll()?'Y':'F';
+    snprintf(reply,sizeof(reply),"DZ1A%s%c",request,result);
+    request[0]=0;
+    if (tag(reply,21,reply+21)) loraSendText(reply);
+    return true;
+  }
+  if (age<55 && listening) return true;
+  listening=false;
+  if (age<1200) return false;
+  if (age>2000) current[0]=0;
+  memcpy(previous,current,17);
+  uint8_t nonce[8]; esp_fill_random(nonce,sizeof(nonce));
+  for (int i=0;i<8;++i) snprintf(current+2*i,3,"%02x",nonce[i]);
+  char beacon[53];
+  snprintf(beacon,sizeof(beacon),"DZ1B%s",current);
+  listening=tag(beacon,20,beacon+20) && loraSendText(beacon)==RADIOLIB_ERR_NONE;
+  lastBeacon=millis();
+  return listening;
+}
+
 void setup() {
+  PadRadio::initialize();
   motorSafeInit();                 // FIRST: motor stays off through boot (nSLEEP low, EN low)
   Serial.begin(115200);
   // Never let USB-CDC debug prints stall the flight loop when no PC is reading
@@ -1482,6 +1499,7 @@ void setup() {
   GPS.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
 #endif
 
+  Recorder::begin();
   flight.stateSince = millis();
   pmuPoll();                       // fresh battery/rail values for the first telemetry packet
   envPoll();                       // fresh BME280 temp / pressure / baro altitude
@@ -1550,8 +1568,17 @@ void loop() {
   gpsPump();
   envPoll();
   attitudeUpdate();
-  sendTelemetry();
-  sendFastTelemetry();
+#ifdef DARC_RECORDER
+  if (!sim.active && !bypassOn) {
+    Recorder::sample(millis(), flight.state, padDistM(), padPeakM(), liveAccelG,
+                     wrapDeg(attRollDeg-attRollTrim), wrapDeg(attPitchDeg-attPitchTrim),
+                     wrapDeg(attYawDeg), encCount);
+  }
+#endif
+  if (!pollPadRadio()) {
+    sendTelemetry();
+    sendFastTelemetry();
+  }
   // 2 Hz housekeeping: OLED refresh + PMU (I2C) polling. Keeping pmuPoll out
   // of the hot path cuts ~3-5 ms of I2C from every flight-loop iteration.
   if (now - displayMs >= 500) {
